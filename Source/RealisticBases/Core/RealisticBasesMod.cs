@@ -35,7 +35,7 @@ namespace RealisticBases.Core
         public RealisticBasesMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<RealisticBasesSettings>();
-            new Harmony("romangr.realisticbases.p0").PatchAll();
+            new Harmony("romangr.realisticbases.p0").PatchAll(typeof(RealisticBasesMod).Assembly);
             P0Log.Message("BOOT", "assembly loaded; dedicated generator disabled=" + (!Settings.enableP0Generator));
         }
 

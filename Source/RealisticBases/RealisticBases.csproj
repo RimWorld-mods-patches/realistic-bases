@@ -4,7 +4,7 @@
     <AssemblyName>RealisticBases</AssemblyName>
     <RootNamespace>RealisticBases</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>0.2.2</Version>
+    <Version>0.3.0</Version>
     <OutputPath>$(MSBuildProjectDirectory)/../../Assemblies/</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>none</DebugType>
@@ -14,6 +14,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Krafs.Rimworld.Ref" Version="1.7.5000-unstable" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="Lib.Harmony" Version="2.4.1" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.10" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>
