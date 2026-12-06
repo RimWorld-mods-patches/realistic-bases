@@ -30,6 +30,9 @@ namespace RealisticBases.Planning
         // transfer. Keep it on declared corridors with bounded exposure, but
         // allow the short wrap around a bastion/field corner.
         public const int MaximumServiceExteriorCells = 32;
+        // Bound both the search frontier and the more expensive native queries.
+        private const int MaximumServiceLabels = 32768;
+        private const int MaximumServiceNativeQueries = 128;
 
         // Native eight-way movement rounds the corners of cardinal planner
         // routes. Declare one cell of legal clearance, not an entire exterior
@@ -117,41 +120,117 @@ namespace RealisticBases.Planning
         {
             var area = new HashSet<GridPoint>(defended);
             var goals = new HashSet<GridPoint>(destinations.Where(c => !c.Equals(from)));
+            goals.IntersectWith(area);
             if (!area.Contains(from) || goals.Count == 0) return null;
-            var previous = new Dictionary<GridPoint, GridPoint>();
-            var depth = new Dictionary<GridPoint, int> { [from] = 1 };
-            var queue = new Queue<GridPoint>(); queue.Enqueue(from);
+
+            var interiorSet = new HashSet<GridPoint>(interior ?? Enumerable.Empty<GridPoint>());
+            var blockers = new HashSet<GridPoint>(opaque ?? Enumerable.Empty<GridPoint>());
+            var enemies = (hostileCells ?? Enumerable.Empty<GridPoint>()).ToArray();
+            var start = new ServiceLabel(from, null, interiorSet.Contains(from) ? 0 : 1, ExposureAt(from));
+            if (start.Exterior > maximumExterior) return null;
+
+            // A null entry is a non-walkable cell. Cache the lower bound on
+            // first encounter so only cells reached by the search are measured.
+            var exposureByCell = new Dictionary<GridPoint, int?> { [from] = start.Exposed };
+            var labelsByCell = new Dictionary<GridPoint, List<ServiceLabel>> { [from] = new List<ServiceLabel> { start } };
+            var queue = new Queue<ServiceLabel>();
+            queue.Enqueue(start);
+            int admitted = 1;
+            var nativeLegs = new Dictionary<GridPoint, IReadOnlyList<GridPoint>>();
             GridPoint[] offsets = { new GridPoint(0, 1), new GridPoint(1, 0),
                 new GridPoint(0, -1), new GridPoint(-1, 0) };
             while (queue.Count > 0)
             {
-                GridPoint current = queue.Dequeue();
-                if (goals.Contains(current))
+                ServiceLabel current = queue.Dequeue();
+                if (current.Dominated) continue;
+                if (goals.Contains(current.Cell))
                 {
-                    var route = new List<GridPoint> { current };
-                    while (!current.Equals(from)) { current = previous[current]; route.Add(current); }
-                    route.Reverse();
-                    if (!Audit(route, defended, interior, hostileCells, opaque, maximumExterior: maximumExterior).Allowed) continue;
-                    for (int i = Math.Min(32, route.Count - 1); i > 0; i--)
+                    var route = new GridPoint[current.Length];
+                    for (ServiceLabel step = current; step != null; step = step.Previous)
+                        route[step.Length - 1] = step.Cell;
+                    if (!AuditBoundedRoute(route, area, interiorSet, enemies, blockers, maximumExterior, MaximumExposedCells).Allowed)
+                        continue;
+                    for (int i = Math.Min(32, route.Length - 1); i > 0; i--)
                     {
-                        var leg = nativePath(from, route[i]);
-                        if (leg == null || leg.Count < 2 || !leg[0].Equals(from) ||
-                            !leg[leg.Count - 1].Equals(route[i])) continue;
-                        if (Audit(leg.Concat(route.Skip(i + 1)), defended, interior, hostileCells, opaque,
-                            maximumExterior: maximumExterior).Allowed)
-                            return route[i];
+                        GridPoint waypoint = route[i];
+                        if (!nativeLegs.TryGetValue(waypoint, out IReadOnlyList<GridPoint> leg))
+                        {
+                            if (nativeLegs.Count >= MaximumServiceNativeQueries) return null;
+                            nativeLegs[waypoint] = leg = nativePath(from, waypoint);
+                        }
+                        int remainderLength = route.Length - i - 1;
+                        if (leg == null || leg.Count < 2 || leg.Count > MaximumCells - remainderLength ||
+                            !leg[0].Equals(from) || !leg[leg.Count - 1].Equals(waypoint)) continue;
+                        var full = leg.Concat(route.Skip(i + 1)).ToList();
+                        if (AuditBoundedRoute(full, area, interiorSet, enemies, blockers, maximumExterior, MaximumExposedCells).Allowed)
+                            return waypoint;
                     }
                     continue;
                 }
-                if (depth[current] >= MaximumCells) continue;
+                if (current.Length >= MaximumCells) continue;
                 foreach (GridPoint offset in offsets)
                 {
-                    var next = new GridPoint(current.X + offset.X, current.Z + offset.Z);
-                    if (!area.Contains(next) || depth.ContainsKey(next) || !walkable(next)) continue;
-                    previous[next] = current; depth[next] = depth[current] + 1; queue.Enqueue(next);
+                    var next = new GridPoint(current.Cell.X + offset.X, current.Cell.Z + offset.Z);
+                    if (!area.Contains(next)) continue;
+                    int exterior = current.Exterior + (interiorSet.Contains(next) ? 0 : 1);
+                    if (exterior > maximumExterior) continue;
+                    if (!exposureByCell.TryGetValue(next, out int? exposure))
+                        exposureByCell[next] = exposure = walkable(next) ? ExposureAt(next) : (int?)null;
+                    if (!exposure.HasValue || current.Exposed + exposure.Value > MaximumExposedCells) continue;
+
+                    var candidate = new ServiceLabel(next, current, exterior, current.Exposed + exposure.Value);
+                    if (!labelsByCell.TryGetValue(next, out List<ServiceLabel> alternatives))
+                        labelsByCell[next] = alternatives = new List<ServiceLabel>();
+                    // Dominance can hide a viable route when a later door exposes
+                    // earlier cells or a different prefix offers better native
+                    // waypoints. The full audit still controls acceptance.
+                    if (alternatives.Any(label => label.Dominates(candidate))) continue;
+                    if (admitted >= MaximumServiceLabels) return null;
+                    for (int i = alternatives.Count - 1; i >= 0; i--)
+                    {
+                        ServiceLabel existing = alternatives[i];
+                        if (!candidate.Dominates(existing)) continue;
+                        existing.Dominated = true;
+                        alternatives.RemoveAt(i);
+                    }
+                    alternatives.Add(candidate);
+                    queue.Enqueue(candidate);
+                    admitted++;
                 }
             }
             return null;
+
+            int ExposureAt(GridPoint cell)
+            {
+                // Open this cell alone. Other doors can shelter it unless the
+                // complete route also crosses them, which the audit checks.
+                bool wasOpaque = blockers.Remove(cell);
+                bool exposed = IsExposed(cell, enemies, blockers);
+                if (wasOpaque) blockers.Add(cell);
+                return exposed ? 1 : 0;
+            }
+        }
+
+        private sealed class ServiceLabel
+        {
+            public ServiceLabel(GridPoint cell, ServiceLabel previous, int exterior, int exposed)
+            {
+                Cell = cell;
+                Previous = previous;
+                Length = (previous?.Length ?? 0) + 1;
+                Exterior = exterior;
+                Exposed = exposed;
+            }
+
+            public GridPoint Cell { get; }
+            public ServiceLabel Previous { get; }
+            public int Length { get; }
+            public int Exterior { get; }
+            public int Exposed { get; }
+            public bool Dominated { get; set; }
+
+            public bool Dominates(ServiceLabel other) =>
+                Length <= other.Length && Exterior <= other.Exterior && Exposed <= other.Exposed;
         }
 
         public static P3DefenderRouteAudit Audit(IEnumerable<GridPoint> route,
@@ -163,13 +242,25 @@ namespace RealisticBases.Planning
             List<GridPoint> cells = (route ?? Enumerable.Empty<GridPoint>()).ToList();
             if (cells.Count == 0 || cells.Count > maximumCells)
                 return new P3DefenderRouteAudit(false, "route_length", cells.Count, 0, 0);
-            HashSet<GridPoint> defendedSet = new HashSet<GridPoint>(defended ?? Enumerable.Empty<GridPoint>());
-            HashSet<GridPoint> interiorSet = new HashSet<GridPoint>(interior ?? Enumerable.Empty<GridPoint>());
-            HashSet<GridPoint> blockers = new HashSet<GridPoint>(opaque ?? Enumerable.Empty<GridPoint>());
+            var defendedSet = new HashSet<GridPoint>(defended ?? Enumerable.Empty<GridPoint>());
+            var interiorSet = new HashSet<GridPoint>(interior ?? Enumerable.Empty<GridPoint>());
+            var blockers = new HashSet<GridPoint>(opaque ?? Enumerable.Empty<GridPoint>());
+            var enemies = (hostileCells ?? Enumerable.Empty<GridPoint>()).ToArray();
+            return AuditBoundedRoute(cells, defendedSet, interiorSet, enemies, blockers, maximumExterior, maximumExposed);
+        }
+
+        // Callers verify the applicable length limit before auditing the cells.
+        private static P3DefenderRouteAudit AuditBoundedRoute(IReadOnlyList<GridPoint> cells, HashSet<GridPoint> defendedSet,
+            HashSet<GridPoint> interiorSet, GridPoint[] enemies, HashSet<GridPoint> blockers,
+            int maximumExterior, int maximumExposed)
+        {
             // A pawn opens a door on its own path; evaluate exposure while
             // crossing it instead of treating that door as permanent cover.
-            blockers.ExceptWith(cells);
-            List<GridPoint> enemies = (hostileCells ?? Enumerable.Empty<GridPoint>()).ToList();
+            if (blockers.Count > 0 && cells.Any(blockers.Contains))
+            {
+                blockers = new HashSet<GridPoint>(blockers);
+                blockers.ExceptWith(cells);
+            }
             int exterior = 0, exposed = 0;
             for (int i = 0; i < cells.Count; i++)
             {
@@ -178,13 +269,20 @@ namespace RealisticBases.Planning
                 if (i > 0 && Math.Abs(c.X - cells[i - 1].X) + Math.Abs(c.Z - cells[i - 1].Z) > 2)
                     return new P3DefenderRouteAudit(false, "discontinuous_path", cells.Count, exterior, exposed);
                 if (!interiorSet.Contains(c)) exterior++;
-                if (enemies.Any(e => P4BFireLane.CanEngage(e, c, 0, 45, blockers))) exposed++;
+                if (IsExposed(c, enemies, blockers)) exposed++;
                 if (exterior > maximumExterior)
                     return new P3DefenderRouteAudit(false, "long_exterior_transfer", cells.Count, exterior, exposed);
                 if (exposed > maximumExposed)
                     return new P3DefenderRouteAudit(false, "route_under_fire", cells.Count, exterior, exposed);
             }
             return new P3DefenderRouteAudit(true, "safe_bounded_route", cells.Count, exterior, exposed);
+        }
+
+        private static bool IsExposed(GridPoint cell, GridPoint[] enemies, HashSet<GridPoint> blockers)
+        {
+            foreach (GridPoint enemy in enemies)
+                if (P4BFireLane.CanEngage(enemy, cell, 0, 45, blockers)) return true;
+            return false;
         }
     }
 }

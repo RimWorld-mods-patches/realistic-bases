@@ -54,13 +54,25 @@ namespace RealisticBases.Planning
 
     public sealed class P5InputCoverage
     {
-        internal P5InputCoverage(string input, double demand, double available)
-        { Input = input; Demand = demand; Available = available; }
+        internal P5InputCoverage(string input, double demand, double loaded, double looseDemand, double looseAvailable)
+        {
+            Input = input;
+            Demand = demand;
+            Available = loaded + looseAvailable;
+            LooseDemand = looseDemand;
+            LooseAvailable = looseAvailable;
+        }
         public string Input { get; }
         public double Demand { get; }
+        // Total physical inventory, including loose stock and any surplus
+        // loaded into individual guns. Coverage uses the loose figures below.
         public double Available { get; }
-        public double Shortfall => Math.Max(0, Demand - Available);
-        public bool Covered => Available + 0.00001 >= Demand;
+        // Sum of the deficits remaining after applying each gun's own load.
+        public double LooseDemand { get; }
+        // Shared reserve for guns that use this input.
+        public double LooseAvailable { get; }
+        public double Shortfall => Math.Max(0, LooseDemand - LooseAvailable);
+        public bool Covered => LooseAvailable + 0.00001 >= LooseDemand;
     }
 
     public sealed class P5CombatCoverage
@@ -74,8 +86,13 @@ namespace RealisticBases.Planning
                 throw new ArgumentException("Invalid finite operating input ledger");
             Guns = new ReadOnlyCollection<P5GunDuty>(copy);
             Inputs = new ReadOnlyCollection<P5InputCoverage>(copy.GroupBy(g => g.Input).OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(group => new P5InputCoverage(group.Key, group.Sum(g => g.RequiredInputUnits),
-                    group.Sum(g => g.LoadedInputUnits) + (looseOperatingInputs.TryGetValue(group.Key, out int value) ? value : 0))).ToList());
+                .Select(group =>
+                {
+                    int loose = looseOperatingInputs.TryGetValue(group.Key, out int value) ? value : 0;
+                    return new P5InputCoverage(group.Key, group.Sum(g => g.RequiredInputUnits),
+                        group.Sum(g => g.LoadedInputUnits),
+                        group.Sum(g => Math.Max(0, g.RequiredInputUnits - g.LoadedInputUnits)), loose);
+                }).ToList());
         }
         public IReadOnlyList<P5GunDuty> Guns { get; }
         public IReadOnlyList<P5InputCoverage> Inputs { get; }

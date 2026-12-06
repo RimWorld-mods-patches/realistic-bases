@@ -61,6 +61,10 @@ internal static class Program
         Run("P4 fields are reachable from gate approaches across dry terrain", P4FieldsRequireDryGateAccess);
         Run("P3 assignments are deterministic and exclusive", P3AssignmentsAreDeterministicAndExclusive);
         Run("P3 assignment is weapon and post aware", P3AssignmentIsWeaponAndPostAware);
+        Run("P3 isolated defenders do not hide reachable posts from their peers", P3PostReachabilityTests.PerDefenderAssignments);
+        Run("P3 outer defense requires two valid posts reachable by active defenders", P3PostReachabilityTests.OuterDefenseEligibility);
+        Run("P3 post reachability overrides held assignments and cooldown", P3PostReachabilityTests.ReleasesUnreachablePosts);
+        Run("P3 watchers, mortar crews and reserve transfers require personal reachability", P3PostReachabilityTests.WatchAndReserves);
         Run("P3 pursuit validates destination and full route", P3PursuitValidatesDestinationAndFullRoute);
         Run("P3 breach response remains local", P3BreachResponseRemainsLocal);
         Run("P3 intact perimeter prioritizes an attacked corner front", P3IntactPerimeterPrioritizesFront);
@@ -89,6 +93,11 @@ internal static class Program
         Run("P3 reinforcement audits the whole route under fire", P3ReinforcementRouteUnderFire);
         Run("P3 failed service defers same-tick retries without blocking other work", P3ServiceRetryBackoff);
         Run("P3 service detours follow declared corridors and cannot return a stationary waypoint", P3ServiceDetour);
+        Run("P3 service detours find a bypass within the production exterior limit", P3ServiceExteriorBypass);
+        Run("P3 service detours retain safer prefixes after a merge and audit native shortcuts", P3ServiceMergedBypass);
+        Run("P3 service detours prefer a covered bypass over an exposed shortcut", P3ServiceCoveredBypass);
+        Run("P3 service detours audit opened doors and retain shelter from unrelated doors", P3ServiceDoorExposure);
+        Run("P3 service detours cache native legs and fail closed at the query limit", P3ServiceNativeQueryLimit);
         Run("P3 field penetration holds compound entrances before inner defeat", P3FieldToCompoundFallback);
         Run("P3 industrial encounter plan is deterministic and valid", P3IndustrialEncounterPlanIsDeterministicAndValid);
         Run("P3 posts avoid opaque walls and cover approaches", P3PostsAvoidOpaqueWallsAndCoverApproaches);
@@ -148,6 +157,150 @@ internal static class Program
             current = next.Value;
         }
         Equal(finish, current, "successive bounded waypoints reach service target");
+    }
+
+    private static void P3ServiceExteriorBypass()
+    {
+        GridPoint[] direct = Enumerable.Range(0, 37).Select(x => new GridPoint(x, 0)).ToArray();
+        GridPoint[] bypass = ServiceBypass(36);
+        GridPoint[] area = direct.Concat(bypass).Distinct().ToArray();
+        var native = CardinalServicePath(area);
+        GridPoint start = direct[0], goal = direct.Last();
+        GridPoint[] empty = Array.Empty<GridPoint>();
+        int limit = P3DefenderRoute.MaximumServiceExteriorCells;
+
+        Equal("long_exterior_transfer", P3DefenderRoute.Audit(native(start, goal), area, bypass, empty, empty,
+            maximumExterior: limit).Reason, "native path exceeds the production service limit");
+        True(P3DefenderRoute.Audit(bypass, area, bypass, empty, empty, maximumExterior: limit).Allowed,
+            "the longer corridor is legal");
+        for (int attempt = 0; attempt < 3; attempt++)
+            Equal(new GridPoint(30, 2), P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => true,
+                native, area, bypass, empty, empty, limit).Value, "repeatable farthest waypoint within the first 32 steps");
+        True(!P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => !c.Equals(new GridPoint(18, 2)),
+            native, area, bypass, empty, empty, limit).HasValue, "a blocked bypass leaves no admissible route");
+    }
+
+    private static void P3ServiceMergedBypass()
+    {
+        GridPoint[] direct = Enumerable.Range(0, 15).Select(x => new GridPoint(x, 0)).ToArray();
+        GridPoint[] interior = ServiceBypass(10);
+        GridPoint[] area = direct.Concat(interior).Distinct().ToArray();
+        var native = CardinalServicePath(area);
+        GridPoint start = direct[0], merge = direct[10], goal = direct.Last();
+        GridPoint[] empty = Array.Empty<GridPoint>();
+        const int limit = 10;
+
+        True(P3DefenderRoute.Audit(native(start, merge), area, interior, empty, empty, maximumExterior: limit).Allowed,
+            "the shorter prefix reaches the merge within budget");
+        True(P3DefenderRoute.Audit(direct.Skip(10), area, interior, empty, empty, maximumExterior: limit).Allowed,
+            "the suffix is within budget by itself");
+        Equal("long_exterior_transfer", P3DefenderRoute.Audit(native(start, merge).Concat(direct.Skip(11)), area, interior,
+            empty, empty, maximumExterior: limit).Reason, "the native prefix and the suffix exceed the aggregate limit");
+        Equal(new GridPoint(10, 2), P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => true,
+            native, area, interior, empty, empty, limit).Value, "the longer prefix survives the merge and supplies a safe waypoint");
+    }
+
+    private static void P3ServiceCoveredBypass()
+    {
+        GridPoint[] direct = Enumerable.Range(0, 13).Select(x => new GridPoint(x, 0)).ToArray();
+        GridPoint[] bypass = ServiceBypass(12);
+        GridPoint[] area = direct.Concat(bypass).Distinct().ToArray();
+        GridPoint[] wall = Enumerable.Range(1, 11).Select(x => new GridPoint(x, 1)).ToArray();
+        GridPoint[] hostiles = { new GridPoint(6, -2) };
+        var native = CardinalServicePath(area);
+        GridPoint start = direct[0], goal = direct.Last();
+
+        Equal("route_under_fire", P3DefenderRoute.Audit(native(start, goal), area, area, hostiles, wall).Reason,
+            "the shorter corridor is exposed");
+        True(P3DefenderRoute.Audit(bypass, area, area, hostiles, wall).Allowed, "the wall shelters the longer bypass");
+        Equal(new GridPoint(12, 2), P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => true,
+            native, area, area, hostiles, wall).Value, "the returned leg stays on the covered bypass");
+    }
+
+    private static void P3ServiceDoorExposure()
+    {
+        GridPoint[] corridor = Enumerable.Range(0, 11).Select(x => new GridPoint(x, 0)).ToArray();
+        GridPoint start = corridor[0], goal = corridor.Last(), sideDoor = new GridPoint(-1, 0);
+        GridPoint[] area = corridor.Concat(new[] { sideDoor }).ToArray();
+        GridPoint[] hostiles = { new GridPoint(-2, 0) };
+        var native = CardinalServicePath(area);
+        GridPoint[] pathDoor = { start };
+
+        Equal("route_under_fire", P3DefenderRoute.Audit(corridor, area, area, hostiles, pathDoor).Reason,
+            "opening the first door exposes the entire corridor");
+        True(!P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => true,
+            native, area, area, hostiles, pathDoor).HasValue, "a low exposure estimate cannot authorize an unsafe door route");
+        Equal(goal, P3DefenderRoute.ServiceDetour(start, new[] { goal }, c => true,
+            native, area, area, hostiles, new[] { sideDoor }).Value, "an unrelated walkable door still shelters the corridor");
+    }
+
+    private static void P3ServiceNativeQueryLimit()
+    {
+        const int radius = 32;
+        const int expectedQueryLimit = 128;
+        var area = new List<GridPoint>();
+        var goals = new List<GridPoint>();
+        for (int x = -radius; x <= radius; x++)
+            for (int z = -radius; z <= radius; z++)
+            {
+                int distance = Math.Abs(x) + Math.Abs(z);
+                if (distance > radius) continue;
+                var cell = new GridPoint(x, z);
+                area.Add(cell);
+                if (distance == radius) goals.Add(cell);
+            }
+        var queried = new HashSet<GridPoint>();
+        var native = CardinalServicePath(area);
+        var start = new GridPoint(0, 0);
+        GridPoint[] empty = Array.Empty<GridPoint>();
+        True(!P3DefenderRoute.ServiceDetour(start, goals, c => true, (from, to) =>
+        {
+            True(queried.Add(to), "each native endpoint is queried only once, including failed paths");
+            return queried.Count <= expectedQueryLimit ? null : native(from, to);
+        }, area, area, empty, empty).HasValue, "no waypoint is authorized after native query exhaustion");
+        Equal(expectedQueryLimit, queried.Count, "native query budget is enforced");
+    }
+
+    private static GridPoint[] ServiceBypass(int mergeX)
+    {
+        return new[] { new GridPoint(0, 0), new GridPoint(0, 1) }
+            .Concat(Enumerable.Range(0, mergeX + 1).Select(x => new GridPoint(x, 2)))
+            .Concat(new[] { new GridPoint(mergeX, 1), new GridPoint(mergeX, 0) }).ToArray();
+    }
+
+    private static Func<GridPoint, GridPoint, IReadOnlyList<GridPoint>> CardinalServicePath(IEnumerable<GridPoint> area)
+    {
+        var cells = new HashSet<GridPoint>(area);
+        GridPoint[] offsets = { new GridPoint(0, 1), new GridPoint(1, 0), new GridPoint(0, -1), new GridPoint(-1, 0) };
+        return (start, goal) =>
+        {
+            var previous = new Dictionary<GridPoint, GridPoint> { [start] = start };
+            var queue = new Queue<GridPoint>();
+            queue.Enqueue(start);
+            while (queue.Count > 0)
+            {
+                GridPoint current = queue.Dequeue();
+                if (current.Equals(goal))
+                {
+                    var route = new List<GridPoint> { goal };
+                    while (!current.Equals(start))
+                    {
+                        current = previous[current];
+                        route.Add(current);
+                    }
+                    route.Reverse();
+                    return route;
+                }
+                foreach (GridPoint offset in offsets)
+                {
+                    var next = new GridPoint(current.X + offset.X, current.Z + offset.Z);
+                    if (!cells.Contains(next) || previous.ContainsKey(next)) continue;
+                    previous[next] = current;
+                    queue.Enqueue(next);
+                }
+            }
+            return null;
+        };
     }
 
     private static void P3ServiceRetryBackoff()

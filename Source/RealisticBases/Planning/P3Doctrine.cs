@@ -100,10 +100,13 @@ namespace RealisticBases.Planning
 
     public sealed class DefenderCandidate
     {
+        private readonly HashSet<string> reachablePostIds;
+
         public DefenderCandidate(int id, DefenderWeaponClass weaponClass, int weaponRange,
             bool canOperateMortar, bool canSupport, bool needsFood, bool needsRest, bool needsTending,
             string previousPostId = null, GarrisonRole? previousRole = null, int lastAssignmentTick = int.MinValue,
-            GridPoint? currentCell = null, bool hasSmokepop = false, bool canTend = true, float restLevel = 1f)
+            GridPoint? currentCell = null, bool hasSmokepop = false, bool canTend = true, float restLevel = 1f,
+            IEnumerable<string> reachablePostIds = null)
         {
             if (id <= 0 || weaponRange < 0) throw new ArgumentOutOfRangeException();
             Id = id;
@@ -121,6 +124,7 @@ namespace RealisticBases.Planning
             HasSmokepop = hasSmokepop;
             CanTend = canTend;
             RestLevel = restLevel;
+            this.reachablePostIds = reachablePostIds == null ? null : new HashSet<string>(reachablePostIds, StringComparer.Ordinal);
         }
 
         public int Id { get; }
@@ -141,6 +145,10 @@ namespace RealisticBases.Planning
         public int LastAssignmentTick { get; }
         public GridPoint? CurrentCell { get; }
         public bool NeedsRelief => NeedsFood || NeedsRest || NeedsTending;
+
+        // A missing reachability snapshot leaves posts unrestricted. An empty
+        // snapshot means the defender could reach no post at refresh time.
+        public bool CanReachPost(string postId) => reachablePostIds == null || reachablePostIds.Contains(postId);
     }
 
     public sealed class GarrisonAssignment
@@ -317,6 +325,11 @@ namespace RealisticBases.Planning
 
         public static int WatchSize(GarrisonState state, int pack) =>
             Math.Min(pack, state == GarrisonState.Routine ? 1 : Math.Max(2, (pack + 2) / 3));
+
+        // Count geometric options before staffing and weapon compatibility.
+        public static bool HasViableOuterDefense(IReadOnlyCollection<DefenderCandidate> defenders,
+            IEnumerable<DefensivePost> posts) => posts.Where(p => p.IsValid && !p.Inner && !p.Mortar &&
+                defenders.Any(d => d.CanReachPost(p.Id))).Take(2).Count() == 2;
 
         public static GarrisonPlan Assign(GarrisonSituation situation)
         {
@@ -666,7 +679,7 @@ namespace RealisticBases.Planning
 
         private static bool Compatible(DefenderCandidate defender, DefensivePost post)
         {
-            if (!post.IsValid) return false;
+            if (!post.IsValid || !defender.CanReachPost(post.Id)) return false;
             if (post.Mortar) return defender.CanOperateMortar;
             if (defender.WeaponClass == DefenderWeaponClass.Melee) return post.MaximumRange <= 3;
             return defender.WeaponRange >= post.MinimumRange;

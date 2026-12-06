@@ -95,7 +95,8 @@ namespace RealisticBases.Integration
                 " ratedOutageCovered=" + ratedOutage.Covered + " measurementOnly=True futureProductionCredited=0");
             foreach (var input in combat.Inputs)
                 P0Log.Message("P5_COMBAT_INPUT", "map=" + map.uniqueID + " input=" + input.Input +
-                    " required=" + F(input.Demand) + " physical=" + F(input.Available) + " shortfall=" + F(input.Shortfall));
+                    " required=" + F(input.Demand) + " physical=" + F(input.Available) + " shortfall=" + F(input.Shortfall) +
+                    " looseRequired=" + F(input.LooseDemand) + " looseAvailable=" + F(input.LooseAvailable));
             var fueledGenerators = owned.Where(t => t.Spawned && t.TryGetComp<CompPowerPlant>() != null)
                 .Select(t => new { thing = t, fuel = t.TryGetComp<CompRefuelable>() })
                 .Where(x => x.fuel != null && x.fuel.Props.FuelMultiplierCurrentDifficulty > 0).ToList();

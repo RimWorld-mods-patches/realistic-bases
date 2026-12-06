@@ -778,11 +778,11 @@ namespace RealisticBases.AI
                 ? perimeterCells.Where((c, i) => perimeterHitPoints[i] > 0 || perimeterLastBreachTicks[i] >= 0)
                     .Any(c => c.GetEdifice(map) == null)
                 : gateCells.Any(c => c.IsValid && !(c.GetEdifice(map) is Building_Door));
-            List<DefensivePost> posts = RuntimePosts(active[0]);
-            bool outerViable = posts.Count(p => p.IsValid && !p.Inner && !p.Mortar) >= 2;
+            List<DefensivePost> posts = RuntimePosts();
+            List<DefenderCandidate> candidates = active.Select(p => ToCandidate(p, posts)).ToList();
+            bool outerViable = GarrisonDoctrine.HasViableOuterDefense(candidates, posts);
             bool safeNeeds = !map.mapPawns.AllPawnsSpawned.Any(p => p.Faction != null && p.HostileTo(faction) &&
                 p.Position.InHorDistOf(supportCenter, 12f));
-            List<DefenderCandidate> candidates = active.Select(ToCandidate).ToList();
             List<GridPoint> hostileCells = map.mapPawns.AllPawnsSpawned.Where(p => p.Faction != null &&
                 p.HostileTo(faction) && !p.Dead && !p.Downed)
                 .Select(p => new GridPoint(p.Position.x, p.Position.z)).ToList();
@@ -1449,7 +1449,7 @@ namespace RealisticBases.AI
             }
         }
 
-        private DefenderCandidate ToCandidate(Pawn pawn)
+        private DefenderCandidate ToCandidate(Pawn pawn, IReadOnlyList<DefensivePost> posts)
         {
             ThingWithComps weapon = pawn.equipment?.Primary;
             Verb verb = pawn.TryGetAttackVerb(null, !pawn.IsColonist);
@@ -1464,13 +1464,23 @@ namespace RealisticBases.AI
             bool rest = pawn.needs?.rest != null && (pawn.needs.rest.CurLevelPercentage < 0.35f ||
                 pawn.needs.rest.Resting && pawn.needs.rest.CurLevelPercentage < 0.95f);
             bool tend = pawn.health?.HasHediffsNeedingTend() ?? false;
+            IntVec3 position = pawn.Position;
+            TraverseParms traverse = TraverseParms.For(pawn);
+            var reachablePostIds = new List<string>();
+            foreach (DefensivePost post in posts)
+            {
+                if (post.IsValid && map.reachability.CanReach(position, ToCell(post.Cell), PathEndMode.OnCell, traverse))
+                    reachablePostIds.Add(post.Id);
+                else if (post.Id == previousPost)
+                    invalidPostRecoveries++;
+            }
             return new DefenderCandidate(pawn.thingIDNumber, weaponClass, (int)Math.Round(range),
                 mortars.Any(GunAvailable) && weaponClass != DefenderWeaponClass.Melee, true, food, rest, tend,
-                previousPost, previousRole, previousTick, new GridPoint(pawn.Position.x, pawn.Position.z), SmokePack(pawn) != null,
-                !pawn.WorkTypeIsDisabled(WorkTypeDefOf.Doctor), pawn.needs?.rest?.CurLevelPercentage ?? 1f);
+                previousPost, previousRole, previousTick, new GridPoint(position.x, position.z), SmokePack(pawn) != null,
+                !pawn.WorkTypeIsDisabled(WorkTypeDefOf.Doctor), pawn.needs?.rest?.CurLevelPercentage ?? 1f, reachablePostIds);
         }
 
-        private List<DefensivePost> RuntimePosts(Pawn reachPawn)
+        private List<DefensivePost> RuntimePosts()
         {
             List<DefensivePost> result = new List<DefensivePost>();
             for (int i = 0; i < postIds.Count && i < postCells.Count && i < postFlags.Count; i++)
@@ -1483,9 +1493,7 @@ namespace RealisticBases.AI
                 bool cover = mortarPost || melee || ownedThings.Any(t => t != null && t.Spawned &&
                     (t.def.defName == "Sandbags" || t.def.defName == "Barricade") && t.Position.AdjacentTo8WayOrInside(cell));
                 bool usable = cell.InBounds(map) && cell.Standable(map) && cell.GetEdifice(map) == null &&
-                    cover && (!mortarPost || GunAvailable(gun)) &&
-                    (reachPawn == null || map.reachability.CanReach(reachPawn.Position, cell, PathEndMode.OnCell, TraverseParms.For(reachPawn)));
-                if (!usable && PreviousPostAssigned(postIds[i])) invalidPostRecoveries++;
+                    cover && (!mortarPost || GunAvailable(gun));
                 string[] sectors = postSectors[i].Split('|');
                 result.Add(new DefensivePost(postIds[i], sectors[0], new GridPoint(cell.x, cell.z),
                     P3PostFlags.MinimumRange(postFlags[i]), P3PostFlags.MaximumRange(postFlags[i]),
@@ -1952,8 +1960,6 @@ namespace RealisticBases.AI
             int index = assignedPawnIds.IndexOf(pawn.thingIDNumber);
             return index >= 0 && index < assignedDestinations.Count ? assignedDestinations[index] : IntVec3.Invalid;
         }
-
-        private bool PreviousPostAssigned(string id) => assignedPostIds.Contains(id);
 
         internal bool InsideBounds(IntVec3 cell) => defendedCells != null && defendedCells.Count > 0
             ? defendedCells.Contains(cell)

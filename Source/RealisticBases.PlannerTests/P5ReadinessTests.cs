@@ -31,7 +31,50 @@ internal static class P5ReadinessTests
         var shared = new P5CombatCoverage(new[] { new P5GunDuty("a", "Steel", 20, 1, 0),
             new P5GunDuty("b", "Steel", 20, 1, 0) }, new Dictionary<string, int> { ["Steel"] = 120 });
         Check(!shared.Covered && shared.Inputs[0].Shortfall == 120);
+        CombatLoadedSupply();
+        CombatFractionalDeficits();
     }
+
+    private static void CombatLoadedSupply()
+    {
+        const string charges = "MortarBarrelCharges";
+        var guns = new[] { new P5GunDuty("m1-barrel", charges, 2, 1, 20), new P5GunDuty("m2-barrel", charges, 2, 1, 4) };
+        var loose = new Dictionary<string, int> { ["HE"] = 100 };
+        var uneven = new P5CombatCoverage(guns, loose);
+        P5InputCoverage input = uneven.Inputs[0];
+        Check(input.Demand == 24 && input.Available == 24, "physical totals include all loaded charges of this input");
+        Check(!uneven.Covered && input.Shortfall == 8 && input.LooseDemand == 8 && input.LooseAvailable == 0,
+            "neither the other mortar's extra charges nor loose HE can cover the depleted barrel");
+
+        loose[charges] = 7;
+        var nearlyCovered = new P5CombatCoverage(guns, loose);
+        Check(!nearlyCovered.Covered && nearlyCovered.Inputs[0].Shortfall == 1 && nearlyCovered.Inputs[0].LooseAvailable == 7,
+            "seven loose charges leave a one-charge shortfall");
+        loose[charges] = 8;
+        var covered = new P5CombatCoverage(guns, loose);
+        Check(covered.Covered && covered.Inputs[0].Shortfall == 0 && covered.Inputs[0].LooseAvailable == 8,
+            "eight loose charges cover the depleted barrel");
+
+        var loaded = new P5CombatCoverage(new[] { guns[0], new P5GunDuty("m2-barrel", charges, 2, 1, 13) },
+            new Dictionary<string, int>());
+        Check(loaded.Covered && loaded.Inputs[0].LooseDemand == 0, "individually overfilled guns need no loose charges");
+    }
+
+    private static void CombatFractionalDeficits()
+    {
+        var guns = new[] { new P5GunDuty("a", "Steel", 2, 1, 11.625), new P5GunDuty("b", "Steel", 2, 1, 11.75) };
+        var fractional = new P5CombatCoverage(guns, new Dictionary<string, int> { ["Steel"] = 1 });
+        Check(fractional.Covered && fractional.Inputs[0].LooseDemand == 0.625,
+            "fractional deficits combine without rounding per gun");
+
+        var tinyDeficits = new[] { new P5GunDuty("a", "Steel", 2, 1, 11.999994),
+            new P5GunDuty("b", "Steel", 2, 1, 11.999994) };
+        var empty = new Dictionary<string, int>();
+        Check(new P5CombatCoverage(new[] { tinyDeficits[0] }, empty).Covered,
+            "one small deficit is within the group tolerance");
+        Check(!new P5CombatCoverage(tinyDeficits, empty).Covered, "two small deficits together exceed the group tolerance");
+    }
+
     public static void Outage()
     {
         var actual = new P5OutageCoverage(650, 0, 300, 1);
@@ -41,5 +84,8 @@ internal static class P5ReadinessTests
         Check(!new P5OutageCoverage(650, 0, 300, 1, reserveFloorWattDays: 200).Covered);
         Check(new P5OutageCoverage(2000, 2005, 0, 1).Covered);
     }
-    private static void Check(bool value) { if (!value) throw new Exception("P5 readiness contract failed"); }
+    private static void Check(bool value, string message = "P5 readiness contract failed")
+    {
+        if (!value) throw new Exception(message);
+    }
 }
