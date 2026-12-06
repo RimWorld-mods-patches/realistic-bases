@@ -109,3 +109,8 @@ the `main-latest` pre-release; a `v<version>` tag matching `<modVersion>` publis
 - Findings: [P0](docs/p0-findings.md), [P1](docs/p1-findings.md), [P2](docs/p2-findings.md),
   [P3](docs/p3-findings.md), [P4](docs/p4-findings.md), [P4D](docs/p4d-findings.md),
   [P5](docs/p5-findings.md)
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). Forks, addons that depend on the mod and
+redistribution in modpacks are allowed under its terms.
