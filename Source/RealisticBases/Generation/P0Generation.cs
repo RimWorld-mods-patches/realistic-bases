@@ -113,8 +113,8 @@ namespace RealisticBases.Generation
                 return;
             }
 
-            // P4A is now the ordinary generator. P2's fixed compound remains
-            // available only as historical code and is not a fallback here.
+            // P4A is the ordinary generator; vanilla is the fallback when it fails.
+            string fallbackReason = null;
             try
             {
                 int requestedLayers = RealisticBasesMod.Settings.forceP4WallLayersNext;
@@ -125,6 +125,7 @@ namespace RealisticBases.Generation
                 {
                     P2Log.Error("PROCEDURAL_PLAN_REJECT", "map=" + map.uniqueID + " mutationCount=0 diagnostics=" +
                         P4AMapPlanner.RejectionSummary(run.Result));
+                    fallbackReason = "plan_reject";
                     return;
                 }
                 if (RealisticBasesMod.Settings.forceRejectNext)
@@ -151,14 +152,64 @@ namespace RealisticBases.Generation
                 }
                 string failure;
                 if (!P4ProceduralSpawner.TrySpawn(map, settlement, run, out failure))
+                {
                     P2Log.Error("PROCEDURAL_SPAWN_REJECT", "map=" + map.uniqueID + " reason=" + failure +
                         " terrainPreserved=" + (before == P0MapAudit.TerrainRoofChecksum(map)) +
                         " layersPreserved=" + (layersBefore == P0MapAudit.TerrainLayerRoofChecksum(map)));
+                    fallbackReason = "spawn_reject";
+                }
             }
             catch (Exception ex)
             {
                 P2Log.Error("PROCEDURAL_GENERATION_ERROR", "map=" + map.uniqueID + " error=" + ex);
+                fallbackReason = "generation_error";
             }
+            finally
+            {
+                if (fallbackReason != null) RunVanillaFallback(map, settlement, parms, fallbackReason);
+            }
+        }
+
+        // A failed plan or spawn must never leave the settlement empty. Run
+        // the steps the replaced Base_Faction generator would have run, then
+        // remove any trap or IED placed for the settlement's faction.
+        private static readonly string[] VanillaSettlementSteps = { "Settlement", "SettlementPower" };
+
+        private static void RunVanillaFallback(Map map, Settlement settlement, GenStepParams parms, string reason)
+        {
+            var ran = new List<string>();
+            foreach (string name in VanillaSettlementSteps)
+            {
+                GenStepDef step = DefDatabase<GenStepDef>.GetNamedSilentFail(name);
+                if (step?.genStep == null)
+                {
+                    P2Log.Error("PROCEDURAL_VANILLA_FALLBACK_STEP_MISSING", "map=" + map.uniqueID + " step=" + name);
+                    continue;
+                }
+                Rand.PushState(Gen.HashCombineInt(Gen.HashCombineInt(Find.World.info.Seed, map.Tile.tileId), step.genStep.SeedPart));
+                try
+                {
+                    step.genStep.Generate(map, parms);
+                    ran.Add(name);
+                }
+                catch (Exception ex)
+                {
+                    P2Log.Error("PROCEDURAL_VANILLA_FALLBACK_ERROR", "map=" + map.uniqueID + " step=" + name + " error=" + ex);
+                }
+                finally
+                {
+                    Rand.PopState();
+                }
+            }
+            List<Thing> prohibited = map.listerThings.AllThings
+                .Where(t => t.Faction == settlement.Faction && P0MapAudit.IsProhibitedDefense(t)).ToList();
+            foreach (Thing thing in prohibited)
+                if (!thing.Destroyed) thing.Destroy(DestroyMode.Vanish);
+            P2Log.Message("PROCEDURAL_VANILLA_FALLBACK", "map=" + map.uniqueID + " reason=" + reason +
+                " steps=" + (ran.Count == 0 ? "none" : string.Join(",", ran)) +
+                " factionPawns=" + map.mapPawns.SpawnedPawnsInFaction(settlement.Faction).Count +
+                " factionBuildings=" + map.listerBuildings.allBuildingsNonColonist.Count(b => b.Faction == settlement.Faction) +
+                " prohibitedRemoved=" + prohibited.Count);
         }
 
         private static void RunControlledFailure(Map map, Settlement settlement, SettlementPlan primaryPlan, string before)

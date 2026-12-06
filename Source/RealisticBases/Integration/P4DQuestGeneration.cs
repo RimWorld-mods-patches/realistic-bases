@@ -286,6 +286,38 @@ namespace RealisticBases.Integration
                 if (!pawn.Discarded) Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.Discard);
             }
         }
+        // Used when rollback could not be verified: remove every staged pawn and
+        // item from the map and the staging owner, and return the original
+        // prisoner to its site part so the native prison step can place it.
+        public string ForceReleaseForNative()
+        {
+            int pawns = 0, items = 0;
+            rosterReleased = lootReleased = true;
+            foreach (Pawn pawn in Roster)
+            {
+                pawn.GetLord()?.RemovePawn(pawn);
+                if (pawn.Spawned) pawn.DeSpawn();
+                pawn.holdingOwner?.Remove(pawn);
+                if (!pawn.Destroyed && !pawn.Discarded) Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.Discard);
+                pawns++;
+            }
+            foreach (Thing item in Loot)
+            {
+                if (item.Spawned) item.DeSpawn();
+                item.holdingOwner?.Remove(item);
+                if (!item.Destroyed) item.Destroy(DestroyMode.Vanish);
+                items++;
+            }
+            bool prisonerReturned = Prisoner == null || Prisoner.holdingOwner == PrisonerPart.things;
+            if (!prisonerReturned && !Prisoner.Destroyed)
+            {
+                Prisoner.GetLord()?.RemovePawn(Prisoner);
+                if (Prisoner.Spawned) Prisoner.DeSpawn();
+                Prisoner.holdingOwner?.Remove(Prisoner);
+                prisonerReturned = PrisonerPart.things.TryAdd(Prisoner, false);
+            }
+            return "discardedPawns=" + pawns + " discardedItems=" + items + " prisonerReturned=" + prisonerReturned;
+        }
         public IEnumerable<Pawn> NativeRoster()
         {
             if (rosterReleased) throw new InvalidOperationException("Native quest roster consumed twice");
@@ -370,7 +402,23 @@ namespace RealisticBases.Integration
                 if (!context.RosterPrepared || !context.LootPrepared || context.Committed || !context.RecoveryVerified || context.Roster.Any(p => p.Spawned || p.Destroyed || p.holdingOwner != context.GetDirectlyHeldThings()) ||
                     context.Loot.Any(t => t.Spawned || t.Destroyed || t.holdingOwner != context.GetDirectlyHeldThings()) ||
                     (context.Prisoner != null && (context.Prisoner.Spawned || context.Prisoner.Destroyed || context.Prisoner.holdingOwner != context.PrisonerPart.things)))
-                    throw new InvalidOperationException("Unsafe quest rollback; native fallback disabled", ex);
+                {
+                    if (context.Committed)
+                    {
+                        // The camp is in place; a native pass would duplicate it.
+                        P4DQuestDebugActions.Log("QUEST_POST_COMMIT_ERROR", "site=" + context.Site.ID + " reason=" + ex);
+                        return false;
+                    }
+                    // The staged roster and loot cannot be trusted for the native
+                    // pass. Discard them so native generation starts fresh.
+                    string released;
+                    try { released = context.ForceReleaseForNative(); }
+                    catch (Exception releaseError) { released = "release_error:" + releaseError.Message; }
+                    context.NativeFallback = true;
+                    P4DQuestDebugActions.Log("QUEST_FALLBACK", "site=" + context.Site.ID + " reason=" + ex.Message +
+                        " recovery=forced " + released + " nativeRuns=1");
+                    return true;
+                }
                 if (context.Prisoner != null) P4DQuestDebugActions.Log("PRISONER_RETURNED", "site=" + context.Site.ID +
                     " pawn=" + context.Prisoner.ThingID + " originalOwner=true join=" + context.Prisoner.mindState.WillJoinColonyIfRescued +
                     " health=" + context.Prisoner.health.summaryHealth.SummaryHealthPercent);

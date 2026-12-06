@@ -211,7 +211,12 @@ namespace RealisticBases.Integration
             string[] failures = result.Diagnostics
                 .Where(d => d.Stage == "attempt" || d.Stage == "result" || d.Stage == "site")
                 .Reverse().Take(6).Reverse().Select(d => d.ToString()).ToArray();
-            return P1MapPlanner.Compact(failures);
+            // Room demand rejects before any site search, so the attempt tail
+            // alone cannot say which room kind failed. List every such room.
+            string[] rooms = result.Diagnostics.Where(d => d.Stage == "demand" && d.Code == "rejected")
+                .Select(d => d.Detail.Replace("room_demand_exceeds_legal_dimensions:", string.Empty).Replace(' ', '_')).ToArray();
+            string summary = P1MapPlanner.Compact(failures);
+            return rooms.Length == 0 ? summary : summary + "|demandRejected=" + string.Join(",", rooms);
         }
 
         public static LayoutLocalResources CaptureResources(Map map)
