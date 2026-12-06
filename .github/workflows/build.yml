@@ -73,14 +73,14 @@ jobs:
         set -o pipefail
         mkdir -p TestResults
         dotnet run --project Source/RealisticBases.PlannerTests/RealisticBases.PlannerTests.csproj \
-          --configuration Release --framework net10.0 --no-build | tee TestResults/planner-tests.log
+          --configuration Release --no-build | tee TestResults/planner-tests.log
 
     - name: Run layout tests
       run: |
         set -o pipefail
         mkdir -p TestResults
         dotnet run --project Source/RealisticBases.LayoutTests/RealisticBases.LayoutTests.csproj \
-          --configuration Release --framework net10.0 --no-build | tee TestResults/layout-tests.log
+          --configuration Release --no-build | tee TestResults/layout-tests.log
 
     # overwrite: true because this name is keyed by matrix values, not run
     # attempt - re-running a leg would otherwise 409-conflict against the
