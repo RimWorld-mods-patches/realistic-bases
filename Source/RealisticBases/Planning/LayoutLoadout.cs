@@ -467,6 +467,16 @@ namespace RealisticBases.Planning
                     worn.Add(def);
                     result.Add(Item(wish, index, slot++, elite));
                 }
+                // HSK change: the wish list names vanilla defs only. When a cold climate leaves no shell
+                // layer worn, take the cheapest legal torso shell the catalog offers.
+                if (Cold && !worn.Any(w => w.ApparelLayers.Contains("Shell")))
+                {
+                    CatalogDef shell = catalog.LegalDefs(stage)
+                        .Where(d => d.ApparelLayers.Contains("Shell") && d.ApparelTags.Count > 0 && d.ApparelBodyParts.Contains("Torso") &&
+                            !worn.Any(w => Conflicts(w, d)))
+                        .OrderBy(d => d.MarketValue).ThenBy(d => d.DefName, StringComparer.Ordinal).FirstOrDefault();
+                    if (shell != null) result.Add(Item(shell.DefName, index, slot++, elite));
+                }
                 return result;
             }
 

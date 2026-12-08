@@ -679,7 +679,9 @@ namespace RealisticBases.Planning
             Add(wanted, requirements, LayoutRoomKind.Kitchen, Ceil(r, 8));
             Add(wanted, requirements, kit.Refrigerated ? LayoutRoomKind.Freezer : LayoutRoomKind.Pantry,
                 Math.Max(12, 6 * r) + requirements.SalePerishableStacks + requirements.RetainedPerishableStacks);
-            Add(wanted, requirements, LayoutRoomKind.Dining, r);
+            // HSK change: a kit without a table or seat (Neolithic in HSK) has no dining room; residents eat where they stand.
+            if (kit.DefFor(SettlementRole.Table) != null && kit.DefFor(SettlementRole.Seat) != null)
+                Add(wanted, requirements, LayoutRoomKind.Dining, r);
             // Every distinct craft bench once, then more benches up to the population target.
             if (!requirements.CompactQuestCamp)
             {
