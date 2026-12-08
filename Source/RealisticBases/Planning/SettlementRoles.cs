@@ -301,6 +301,12 @@ namespace RealisticBases.Planning
                         rejected.Add(new KeyValuePair<string, string>(option.DefName, legality.Reason));
                         continue;
                     }
+                    if (stage.Level < SettlementTechStageLevel.IndustrialEarly &&
+                        catalog.TryGet(option.DefName, out CatalogDef def) && def.BasePowerConsumption > 0)
+                    {
+                        rejected.Add(new KeyValuePair<string, string>(option.DefName, "requires_electricity"));
+                        continue;
+                    }
                 }
                 candidates.Add(option);
             }

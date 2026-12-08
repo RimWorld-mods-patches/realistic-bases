@@ -2760,8 +2760,11 @@ namespace RealisticBases.Planning
             return true;
         }
 
+        private string lastEvalReject;
+
         private Candidate Evaluate(LayoutRoomDemand room, GridPoint door, GridPoint facing, int doorX, int w, int h)
         {
+            lastEvalReject = null;
             GridPoint a = ToWorld(door, facing, doorX, new GridPoint(0, 0));
             GridPoint b = ToWorld(door, facing, doorX, new GridPoint(w + 1, h + 1));
             GridRect bounds = new GridRect(Math.Min(a.X, b.X), Math.Min(a.Z, b.Z), Math.Abs(a.X - b.X) + 1, Math.Abs(a.Z - b.Z) + 1);
@@ -2780,21 +2783,21 @@ namespace RealisticBases.Planning
                     string owner = null;
                     bool shared = sharedWith != null && edge && !c.Equals(door) && o == RoomCell && SharableWall(c, out owner);
                     if (shared) sharedWith.Add(owner);
-                    if (o != Free && !absorbable && !shared) return null;
+                    if (o != Free && !absorbable && !shared) { lastEvalReject = o == 255 ? "oob" : "occ_" + o; return null; }
                     if (grid.At(c) == LayoutCellClass.Rock)
                     {
-                        if (!CanExcavate(c)) return null;
+                        if (!CanExcavate(c)) { lastEvalReject = "no_excavate"; return null; }
                         if (!edge || c.Equals(door)) dig.Add(c);
                     }
                     if (!edge && grid.ThickCover(c)) protectedCells++;
                 }
-            if (dug.Count + dig.Count > Budget && dig.Count > 0) return null;
+            if (dug.Count + dig.Count > Budget && dig.Count > 0) { lastEvalReject = "dig_budget"; return null; }
             bool thick = protectedCells == w * h;
             GridPoint outside = new GridPoint(door.X - facing.X, door.Z - facing.Z);
             foreach (LayoutRelationship rel in demand.Relationships.Where(r => r.Hard && (r.A == room.Id || r.B == room.Id)))
             {
                 LayoutRoom partner;
-                if (placed.TryGetValue(rel.A == room.Id ? rel.B : rel.A, out partner) && Manhattan(outside, partner.DoorOutside) > rel.MaxDistance) return null;
+                if (placed.TryGetValue(rel.A == room.Id ? rel.B : rel.A, out partner) && Manhattan(outside, partner.DoorOutside) > rel.MaxDistance) { lastEvalReject = "rel_dist"; return null; }
             }
             bool needsCoolers = LayoutDemandModel.NeedsOutdoorAir(room.Kind, input.Requirements, input.Equipment.Kit) &&
                 (room.Kind != LayoutRoomKind.Freezer && room.Kind != LayoutRoomKind.Power ? !thick : true);
@@ -2820,7 +2823,7 @@ namespace RealisticBases.Planning
                         needsCoolers ? (Func<GridPoint, int>)(l => { int v; return exhaustCosts.TryGetValue(l, out v) ? v : -1; }) : null, room.Batteries));
                 furnishCache[key] = furnish;
             }
-            if (!furnish.Success) return null;
+            if (!furnish.Success) { lastEvalReject = "furnish:" + furnish.Failure; return null; }
             int newHoles = 0, newDigs = 0;
             foreach (LayoutLocalFixture cooler in furnish.Fixtures.Where(f => LayoutFixtureKinds.ThroughWall(f.Kind)))
             {
@@ -2829,13 +2832,13 @@ namespace RealisticBases.Planning
                 if (grid.Roofed(hotCell)) newHoles++;
                 if (grid.At(hotCell) == LayoutCellClass.Rock) newDigs++;
             }
-            if (pockets.Values.Count(p => p.RoofCleared) + newHoles > roofHoleBudget) return null;
+            if (pockets.Values.Count(p => p.RoofCleared) + newHoles > roofHoleBudget) { lastEvalReject = "roof_hole"; return null; }
             foreach (LayoutLocalFixture fixture in furnish.Fixtures.Where(f => LayoutFixtureKinds.ThroughWall(f.Kind)))
             {
                 GridPoint wall = ToWorld(door, facing, doorX, fixture.Cells[0]);
                 if (grid.At(wall) == LayoutCellClass.Rock) dig.Add(wall);
             }
-            if (dug.Count + dig.Count + newDigs > Budget && dig.Count + newDigs > 0) return null;
+            if (dug.Count + dig.Count + newDigs > Budget && dig.Count + newDigs > 0) { lastEvalReject = "dig_budget2"; return null; }
 
             double score = 0;
             foreach (LayoutRelationship rel in demand.Relationships.Where(r => r.A == room.Id || r.B == room.Id))
@@ -2846,7 +2849,7 @@ namespace RealisticBases.Planning
                 score += rel.Kind == LayoutRelationKind.Near ? rel.Weight * distance : -rel.Weight * Math.Min(distance, 20);
             }
             double? clustered = ClusterScore(room, bounds, outside, sharedWith);
-            if (!clustered.HasValue) return null;
+            if (!clustered.HasValue) { lastEvalReject = "cluster"; return null; }
             score += clustered.Value;
             if (doctrine == LayoutDoctrine.RockProtected) score += dig.Count - 4.0 * protectedCells;
             score += (int)(LayoutSeed.Key(seed, door.X * 7 + facing.X, door.Z * 7 + facing.Z, w * 16 + h) % 3UL);

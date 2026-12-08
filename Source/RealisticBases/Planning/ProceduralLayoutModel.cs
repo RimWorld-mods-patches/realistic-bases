@@ -763,8 +763,12 @@ namespace RealisticBases.Planning
         {
             // The stacks target is a packing preference, not a capacity limit.
             // At the bounded split count, larger legal rooms remain available.
-            int minimumCount = IsStockpile(kind) && requirements.StockpileRoomCapacityTarget > 0
-                ? Math.Min(MaxSplit, Ceil(capacity, requirements.StockpileRoomCapacityTarget)) : 1;
+            // When no shelf def is legal (floor stockpiles only), split large rooms so they pack like shelved rooms.
+            int target = requirements.StockpileRoomCapacityTarget;
+            if (target <= 0 && IsStockpile(kind) && kit.DefFor(SettlementRole.Storage) == null && capacity > 24)
+                target = 24;
+            int minimumCount = IsStockpile(kind) && target > 0
+                ? Math.Min(MaxSplit, Ceil(capacity, target)) : 1;
             for (int count = minimumCount; count <= MaxSplit && count <= capacity; count++)
             {
                 List<LayoutRoomDemand> result = new List<LayoutRoomDemand>();

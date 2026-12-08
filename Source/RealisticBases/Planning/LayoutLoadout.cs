@@ -298,8 +298,53 @@ namespace RealisticBases.Planning
             }
             if (result.EquipmentValue > limit) { keepUtility = false; degradations.Add("utility_dropped"); result = assemble(); }
             if (result.EquipmentValue > limit)
+            {
+                List<ResidentPlan> downgraded = plans.Select(p => new ResidentPlan
+                {
+                    Index = p.Index, Role = p.Role, Elite = p.Elite, Weapon = p.Weapon, Apparel = p.Apparel, Utility = p.Utility
+                }).ToList();
+                bool changed = false;
+                while (true)
+                {
+                    SettlementLoadout trial = new SettlementLoadout(stage,
+                        downgraded.Select(p => p.Realize(catalog, qualityShift, keepUtility)),
+                        Enumerable.Empty<LoadoutItem>(), medicine, components, limit, degradations, diagnostics, null);
+                    if (trial.EquipmentValue <= limit)
+                    {
+                        if (changed) degradations.Add("weapons_downgraded");
+                        result = new SettlementLoadout(stage, trial.Residents, trial.Armoury, trial.Medicine, trial.Components,
+                            limit, degradations, diagnostics, null);
+                        break;
+                    }
+                    int bestIdx = -1;
+                    PlannedItem bestReplacement = null;
+                    int bestSaving = 0;
+                    for (int i = 0; i < downgraded.Count; i++)
+                    {
+                        ResidentPlan p = downgraded[i];
+                        if (p.Weapon == null) continue;
+                        int currentValue = p.Weapon.Realize(catalog, qualityShift).Value;
+                        PlannedItem cheaper = builder.CheaperWeapon(p.Index, p.Role, p.Elite, p.Weapon.DefName, qualityShift, currentValue);
+                        if (cheaper == null) continue;
+                        int saving = currentValue - cheaper.Realize(catalog, qualityShift).Value;
+                        if (saving > bestSaving)
+                        {
+                            bestSaving = saving;
+                            bestIdx = i;
+                            bestReplacement = cheaper;
+                        }
+                    }
+                    if (bestIdx < 0) break;
+                    downgraded[bestIdx].Weapon = bestReplacement;
+                    changed = true;
+                }
+            }
+            if (result.EquipmentValue > limit)
+            {
+                diagnostics.Add("budget_value=" + result.EquipmentValue + "_limit=" + limit + "_top=" + string.Join(",", result.AllItems.GroupBy(i => i.DefName).Select(g => new { g.Key, V = g.Sum(i => i.Value) }).OrderByDescending(x => x.V).Take(8).Select(x => x.Key + ":" + x.V)));
                 result = new SettlementLoadout(stage, result.Residents, result.Armoury, result.Medicine, result.Components, limit, degradations,
                     diagnostics, EquipmentBudgetExceeded);
+            }
             return result;
         }
 
@@ -429,6 +474,26 @@ namespace RealisticBases.Planning
                     foreach (RoleOption option in WeaponOptions(table))
                         if (option.AcceptableAt(Level) && Legal(option.DefName)) return Item(option.DefName, index, 0, elite);
                 return null;
+            }
+
+            // Next cheaper legal weapon for this role when equipment value exceeds budget.
+            public PlannedItem CheaperWeapon(int index, LoadoutRole role, bool elite, string currentDefName, int qualityShift, int currentValue)
+            {
+                PlannedItem best = null;
+                int bestValue = -1;
+                foreach (LoadoutRole table in new[] { role, LoadoutRole.RangedLine, LoadoutRole.MeleeReserve }.Distinct())
+                    foreach (RoleOption option in WeaponOptions(table))
+                    {
+                        if (option.DefName == currentDefName || !option.AcceptableAt(Level) || !Legal(option.DefName)) continue;
+                        PlannedItem candidate = Item(option.DefName, index, 0, elite);
+                        int value = candidate.Realize(catalog, qualityShift).Value;
+                        if (value < currentValue && value > bestValue)
+                        {
+                            bestValue = value;
+                            best = candidate;
+                        }
+                    }
+                return best;
             }
 
             // Wish list best first (armour, then shells, then base clothes); an item that shares a

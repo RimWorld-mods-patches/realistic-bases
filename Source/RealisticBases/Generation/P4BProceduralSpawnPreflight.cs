@@ -75,7 +75,7 @@ namespace RealisticBases.Generation
             errors = ProceduralLayoutValidator.ValidateLoadout(input, layout, loadout);
             if (!loadout.Success || errors.Count != 0)
                 return new P4BProceduralSpawnPreflightResult("invalid_loadout:" + loadout.Rejection + ":" +
-                    string.Join(",", errors), loadout, new P4BSpawnGuardLookup[0]);
+                    string.Join(",", errors) + " " + string.Join(";", loadout.Diagnostics.Where(d => d.StartsWith("budget_value"))), loadout, new P4BSpawnGuardLookup[0]);
 
             List<P4BTurretPlan> turrets = (layout.Turret?.All ?? Enumerable.Empty<P4BTurretPlan>()).ToList();
             if (!includeGuardLookups || layout.ApproachDefense == null || turrets.Count == 0)

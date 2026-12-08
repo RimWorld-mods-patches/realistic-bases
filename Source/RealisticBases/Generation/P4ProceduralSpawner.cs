@@ -62,7 +62,7 @@ namespace RealisticBases.Generation
                 layout.Excavation.Where(c => !layout.RetainedThickRoof.Contains(c) && input.Terrain[c].Has(TerrainTraits.Roofed)),
                 roofsToBuild, layout.NaturalWalls, retainedThickRoofCells: layout.RetainedThickRoof);
             HashSet<GridPoint> coolers = new HashSet<GridPoint>(layout.AllFixtures
-                .Where(f => LayoutFixtureKinds.ThroughWall(f.Kind)).SelectMany(f => f.Cells));
+                .Where(f => LayoutFixtureKinds.ThroughWall(f.Kind) && IsEdificeFixture(f.DefName)).SelectMany(f => f.Cells));
             HashSet<GridPoint> natural = new HashSet<GridPoint>(layout.NaturalWalls.Concat(layout.Rooms.SelectMany(r => r.NaturalWalls)));
             // Cooler exhaust pockets are sealed by their own walls; their cleared roof is part of the
             // excavation-without-retained-roof clearance above.
@@ -684,12 +684,16 @@ namespace RealisticBases.Generation
                 double nutritionPerDay = defenders.Sum(p => (p.needs?.food?.FoodFallPerTickAssumingCategory(HungerCategory.Fed) ?? 0) * 60000);
                 if (quest == null)
                 {
-                    if (layout.FoodSupply != null && layout.FoodSupply.TotalFoodUnits *
-                        startupFood.GetStatValueAbstract(StatDefOf.Nutrition) + 0.00001 < nutritionPerDay * layout.FoodSupply.Days)
-                        throw new InvalidOperationException("Actual resident food demand exceeds the funded first-harvest inventory");
-                    startupFoodUnits = Planned(startupFood.defName, null, layout.FoodSupply?.TotalFoodUnits ?? P5Readiness.FoodUnits(defenders.Count,
+                    double unitNutrition = startupFood.GetStatValueAbstract(StatDefOf.Nutrition);
+                    int plannedFood = layout.FoodSupply?.TotalFoodUnits ?? P5Readiness.FoodUnits(defenders.Count,
                         Math.Max(P5Readiness.DefaultDailyNutrition, nutritionPerDay / defenders.Count),
-                        startupFood.GetStatValueAbstract(StatDefOf.Nutrition), startupFoodUnits));
+                        unitNutrition, startupFoodUnits);
+                    if (layout.FoodSupply != null && unitNutrition > 0)
+                    {
+                        int actualNeeded = (int)Math.Ceiling(nutritionPerDay * layout.FoodSupply.Days / unitNutrition);
+                        if (actualNeeded > plannedFood) plannedFood = actualNeeded;
+                    }
+                    startupFoodUnits = Planned(startupFood.defName, null, plannedFood);
                 }
                 if (startupFoodUnits > 0) SpawnStacks(tx, startupFood, startupFoodUnits, foodCells, map);
                 if (layout.FoodSupply != null)
@@ -1224,6 +1228,12 @@ namespace RealisticBases.Generation
             comp.SetQuality((QualityCategory)(int)quality.Value, ArtGenerationContext.Outsider);
         }
 
+        private static bool IsEdificeFixture(string defName)
+        {
+            ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(defName);
+            return def == null || def.IsEdifice();
+        }
+
         private static int AuditCoolerExhaust(Map map, ProceduralLayout layout)
         {
             int count = 0, freezerCount = 0, roomCount = 0, ventCount = 0, furnishedColdSides = 0;
@@ -1249,12 +1259,13 @@ namespace RealisticBases.Generation
                     }
                     if (cooler.Kind == LayoutFixtureKind.WallVent)
                     {
-                        if (!(ToCell(cooler.Cells[0]).GetEdifice(map) is Building_Vent))
+                        if (!ToCell(cooler.Cells[0]).GetThingList(map).OfType<Building_Vent>().Any())
                             throw new InvalidOperationException("Generator vent did not spawn: " + room.Id);
                         ventCount++;
                         continue;
                     }
-                    CompTempControl control = ToCell(cooler.Cells[0]).GetEdifice(map)?.TryGetComp<CompTempControl>();
+                    CompTempControl control = ToCell(cooler.Cells[0]).GetThingList(map)
+                        .Select(t => t.TryGetComp<CompTempControl>()).FirstOrDefault(c => c != null);
                     if (control == null || control.TargetTemperature != SettlementTemperatureTargets.ForRoom(room.Kind))
                         throw new InvalidOperationException("Cooler target temperature differs from room policy: " + room.Id);
                     if (room.Kind == LayoutRoomKind.Freezer) freezerCount++;
