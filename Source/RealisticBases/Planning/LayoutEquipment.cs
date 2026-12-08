@@ -417,7 +417,7 @@ namespace RealisticBases.Planning
             else if (requirements.Climate.HeatingRequired && !kit.Resolved(SettlementRole.Heat)) rejection = ClimateControlUnresolved + ":Heat";
             else if (requirements.Climate.CoolingRequired && !kit.Resolved(SettlementRole.Cool)) rejection = ClimateControlUnresolved + ":Cool";
             else if (offset != null) rejection = InteractionOffsetUnsupported + ":" + offset;
-            else if (kit.Powered && (kit.Generator == null || kit.Battery == null)) rejection = PowerEquipmentUnresolved;
+            else if (kit.Powered && (kit.Generator == null || kit.Battery == null)) rejection = PowerEquipmentUnresolved + ":" + PowerDiag(kit, catalog);
             else if (estimate.OrdinaryImportValue > requirements.BaseImportValueLimit || estimate.ImportValue > requirements.ImportValueLimit) rejection = MaterialBudgetExceeded;
             string perimeter = ChoosePerimeterStuff(kit, requirements, seed);
             if (perimeter != null) notes.Add("perimeter_stuff:" + perimeter);
@@ -425,11 +425,24 @@ namespace RealisticBases.Planning
         }
 
         // Every Core bench uses the straight-ahead offset (0,0,-1); other offsets are not modelled.
+        // HSK change: diagnostic detail for power_equipment_unresolved.
+        private static string PowerDiag(LayoutKit kit, TechCatalog catalog)
+        {
+            var parts = new List<string>();
+            foreach (string n in new[] { LayoutPowerModel.WoodGenerator, LayoutPowerModel.ChemfuelGenerator, LayoutKit.BatteryDefName })
+                parts.Add(n + "=" + (catalog.TryGet(n, out CatalogDef d) ? catalog.Evaluate(d, kit.Stage).Reason ?? "ok" : "absent"));
+            if (catalog.TryGet(LayoutPowerModel.WoodGenerator, out CatalogDef wg))
+                foreach (string f in wg.Fuel)
+                    parts.Add("fuel:" + f + "=" + (catalog.TryGet(f, out CatalogDef fd) ? catalog.Evaluate(fd, kit.Stage).Reason ?? "ok" : "absent"));
+            parts.Add("gen=" + (kit.Generator?.DefName ?? "null") + ",bat=" + (kit.Battery?.DefName ?? "null") + ",powered=" + kit.Powered);
+            return string.Join(",", parts);
+        }
+
         private static string UnsupportedInteractionOffset(LayoutKit kit)
         {
             IEnumerable<CatalogDef> defs = LayoutKit.FurnishingRoles.Select(kit.DefFor).Concat(kit.WorkshopDefs).Concat(new[] { kit.Generator, kit.Battery });
-            CatalogDef bad = defs.FirstOrDefault(d => d != null && d.HasInteractionCell && (d.InteractionOffset.X != 0 || d.InteractionOffset.Z >= 0));
-            return bad == null ? null : bad.DefName;
+            CatalogDef bad = defs.FirstOrDefault(d => d != null && d.HasInteractionCell && (d.InteractionOffset.X != 0 || d.InteractionOffset.Z == 0));
+            return bad == null ? null : bad.DefName + "(" + bad.InteractionOffset.X + "," + bad.InteractionOffset.Z + ")";
         }
 
         private readonly Dictionary<long, LayoutRoomDemand> powerRooms = new Dictionary<long, LayoutRoomDemand>();
