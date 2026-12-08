@@ -86,7 +86,9 @@ namespace RealisticBases.Planning
         public IReadOnlyList<string> Research { get; }
         public string Digest { get; }
 
-        public bool HasResearch(string defName) => defName != null && research.Contains(defName);
+        // The fixed vanilla table, adaptations, or research derived from the loaded research tree
+        // (TechStageModel.UseDerivedResearch), so modded trees get per-stage research too.
+        public bool HasResearch(string defName) => defName != null && (research.Contains(defName) || TechStageModel.IsDerivedResearch(Level, defName));
 
         // Returns this instance when the research is already present.
         public SettlementTechStage WithAdaptation(string researchDefName, string reason)
@@ -142,6 +144,66 @@ namespace RealisticBases.Planning
         public const int SpacerBandMidWeight = 30;
         public const int SpacerBandLateWeight = 45;
         public const int SpacerBandSpacerWeight = 25;
+
+        private static IReadOnlyDictionary<string, SettlementTechStageLevel> derivedStages =
+            new Dictionary<string, SettlementTechStageLevel>(StringComparer.Ordinal);
+
+        // True when the loaded research tree (see UseDerivedResearch) makes the project available at the stage.
+        public static bool IsDerivedResearch(SettlementTechStageLevel level, string defName)
+        {
+            SettlementTechStageLevel first;
+            return derivedStages.TryGetValue(defName, out first) && first <= level;
+        }
+
+        // Derives the stage that first has each research project from its tech level: Neolithic and below
+        // -> Neolithic, Medieval -> Medieval, Industrial split into three by prerequisite depth,
+        // Spacer and above -> Spacer. A project's prerequisites never come later than the project itself.
+        // The fixed vanilla table stays; this adds to it, which lets modded research trees (for example
+        // Hardcore SK) unlock their own furniture, lamps and benches.
+        public static IReadOnlyDictionary<string, SettlementTechStageLevel> DeriveResearchStages(IEnumerable<CatalogResearch> projects)
+        {
+            Dictionary<string, CatalogResearch> byName = new Dictionary<string, CatalogResearch>(StringComparer.Ordinal);
+            foreach (CatalogResearch project in projects ?? Enumerable.Empty<CatalogResearch>()) byName[project.DefName] = project;
+            Dictionary<string, int> depth = new Dictionary<string, int>(StringComparer.Ordinal);
+            Func<string, int, int> depthOf = null;
+            depthOf = (name, guard) =>
+            {
+                int cached;
+                if (depth.TryGetValue(name, out cached)) return cached;
+                CatalogResearch project;
+                if (guard > 64 || !byName.TryGetValue(name, out project)) return 0;
+                int value = project.Prerequisites.Count == 0 ? 0 : 1 + project.Prerequisites.Max(p => depthOf(p, guard + 1));
+                depth[name] = value;
+                return value;
+            };
+            List<string> industrial = byName.Values.Where(r => r.TechLevel == TechTier.Industrial)
+                .OrderBy(r => depthOf(r.DefName, 0)).ThenBy(r => r.DefName, StringComparer.Ordinal).Select(r => r.DefName).ToList();
+            Dictionary<string, SettlementTechStageLevel> stages = new Dictionary<string, SettlementTechStageLevel>(StringComparer.Ordinal);
+            for (int i = 0; i < industrial.Count; i++)
+                stages[industrial[i]] = i * 3 < industrial.Count ? SettlementTechStageLevel.IndustrialEarly
+                    : i * 3 < industrial.Count * 2 ? SettlementTechStageLevel.IndustrialMid : SettlementTechStageLevel.IndustrialLate;
+            foreach (CatalogResearch project in byName.Values)
+            {
+                if (stages.ContainsKey(project.DefName)) continue;
+                stages[project.DefName] = project.TechLevel >= TechTier.Spacer ? SettlementTechStageLevel.Spacer
+                    : project.TechLevel == TechTier.Medieval ? SettlementTechStageLevel.Medieval : SettlementTechStageLevel.Neolithic;
+            }
+            // Prerequisites come no later than their dependents (repeat until stable; the cap guards cycles).
+            for (int pass = 0; pass < 64; pass++)
+            {
+                bool changed = false;
+                foreach (CatalogResearch project in byName.Values)
+                    foreach (string prerequisite in project.Prerequisites)
+                    {
+                        SettlementTechStageLevel pre;
+                        if (stages.TryGetValue(prerequisite, out pre) && pre > stages[project.DefName]) { stages[prerequisite] = stages[project.DefName]; changed = true; }
+                    }
+                if (!changed) break;
+            }
+            return stages;
+        }
+
+        public static void UseDerivedResearch(IEnumerable<CatalogResearch> projects) => derivedStages = DeriveResearchStages(projects);
 
         private static readonly string[] Neolithic = { "Pemmican", "TreeSowing", "PsychoidBrewing", "PassiveCooler", "RecurveBow" };
         private static readonly string[] Medieval = { "ComplexFurniture", "ComplexClothing", "Stonecutting", "Smithing", "LongBlades", "PlateArmor", "Greatbow", "CarpetMaking" };

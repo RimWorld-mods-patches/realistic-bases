@@ -67,7 +67,7 @@ namespace RealisticBases.Integration
                 object glower = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Glower");
                 object glowColor = Member(glower, "glowColor");
                 object power = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Power");
-                object fuel = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Refuelable");
+                object fuel = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Refuelable" || c.GetType().Name == "CompFueled_Properties");
                 object explosive = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Explosive");
                 object affected = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_AffectedByFacilities");
                 object facility = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Facility");
@@ -117,6 +117,7 @@ namespace RealisticBases.Integration
                 .Select(project => new CatalogResearch(project.defName, Tier(Member(project, "techLevel")),
                     Names(Member(project, "prerequisites")).Concat(Names(Member(project, "hiddenPrerequisites")))))
                 .ToList();
+            TechStageModel.UseDerivedResearch(projects);
             return new TechCatalog("runtime:" + VersionControl.CurrentVersionStringWithRev, defs, projects);
         }
 
