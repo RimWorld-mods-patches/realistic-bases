@@ -684,16 +684,12 @@ namespace RealisticBases.Generation
                 double nutritionPerDay = defenders.Sum(p => (p.needs?.food?.FoodFallPerTickAssumingCategory(HungerCategory.Fed) ?? 0) * 60000);
                 if (quest == null)
                 {
-                    double unitNutrition = startupFood.GetStatValueAbstract(StatDefOf.Nutrition);
-                    int plannedFood = layout.FoodSupply?.TotalFoodUnits ?? P5Readiness.FoodUnits(defenders.Count,
+                    if (layout.FoodSupply != null && layout.FoodSupply.TotalFoodUnits *
+                        startupFood.GetStatValueAbstract(StatDefOf.Nutrition) + 0.00001 < nutritionPerDay * layout.FoodSupply.Days)
+                        throw new InvalidOperationException("Actual resident food demand exceeds the funded first-harvest inventory");
+                    startupFoodUnits = Planned(startupFood.defName, null, layout.FoodSupply?.TotalFoodUnits ?? P5Readiness.FoodUnits(defenders.Count,
                         Math.Max(P5Readiness.DefaultDailyNutrition, nutritionPerDay / defenders.Count),
-                        unitNutrition, startupFoodUnits);
-                    if (layout.FoodSupply != null && unitNutrition > 0)
-                    {
-                        int actualNeeded = (int)Math.Ceiling(nutritionPerDay * layout.FoodSupply.Days / unitNutrition);
-                        if (actualNeeded > plannedFood) plannedFood = actualNeeded;
-                    }
-                    startupFoodUnits = Planned(startupFood.defName, null, plannedFood);
+                        startupFood.GetStatValueAbstract(StatDefOf.Nutrition), startupFoodUnits));
                 }
                 if (startupFoodUnits > 0) SpawnStacks(tx, startupFood, startupFoodUnits, foodCells, map);
                 if (layout.FoodSupply != null)

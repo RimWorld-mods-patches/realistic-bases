@@ -322,7 +322,8 @@ namespace RealisticBases.Planning
         public static LayoutRequirements FromProfile(PhysicalSettlementProfile profile, LayoutClimate climate,
             HousingStandard housing = HousingStandard.Barracks, SettlementTechStage stage = null,
             OrdinarySettlementBudget populationBudget = null, int? mortarBiasPercent = null,
-            int saleStorageStacks = 0, int salePerishableStacks = 0, int retainedStorageStacks = 0, int retainedPerishableStacks = 0)
+            int saleStorageStacks = 0, int salePerishableStacks = 0, int retainedStorageStacks = 0, int retainedPerishableStacks = 0,
+            double? dailyNutritionPerResident = null)
         {
             if (profile == null) throw new ArgumentNullException(nameof(profile));
             List<KeyValuePair<LayoutRoomKind, int>> floors = new List<KeyValuePair<LayoutRoomKind, int>>();
@@ -337,7 +338,9 @@ namespace RealisticBases.Planning
             int residents = populationBudget?.Residents ?? profile.Residents;
             int equipment = populationBudget?.EquipmentValue ??
                 Math.Max(profile.Budget.EquipmentValue, DefaultEquipmentValueLimit(residents, resolved, climate));
-            int fieldCells = (int)Math.Ceiling(residents * profile.DailyNutritionPerResident /
+            double dailyNutrition = dailyNutritionPerResident.HasValue && P5Readiness.Positive(dailyNutritionPerResident.Value)
+                ? dailyNutritionPerResident.Value : profile.DailyNutritionPerResident;
+            int fieldCells = (int)Math.Ceiling(residents * dailyNutrition /
                 profile.EffectiveNutritionPerCropCellPerDay);
             return new LayoutRequirements(residents, profile.Capabilities, housing, climate,
                 mortarBiasPercent ?? (electric ? 50 : 0), 60 + residents * (electric ? 70 : 35), fieldCells, floors, resolved,
@@ -350,7 +353,7 @@ namespace RealisticBases.Planning
                 defenseImportReserveValue: populationBudget?.DefenseImportReserveValue ?? 0,
                 baseImportValueLimit: populationBudget == null ? profile.Budget.ImportValueLimit :
                     populationBudget.ImportValue - populationBudget.DefenseImportReserveValue,
-                dailyNutritionPerResident: profile.DailyNutritionPerResident,
+                dailyNutritionPerResident: dailyNutrition,
                 firstHarvestDays: (int)Math.Ceiling(profile.FirstHarvestDays));
         }
 
@@ -679,7 +682,7 @@ namespace RealisticBases.Planning
             Add(wanted, requirements, LayoutRoomKind.Kitchen, Ceil(r, 8));
             Add(wanted, requirements, kit.Refrigerated ? LayoutRoomKind.Freezer : LayoutRoomKind.Pantry,
                 Math.Max(12, 6 * r) + requirements.SalePerishableStacks + requirements.RetainedPerishableStacks);
-            // HSK change: a kit without a table or seat (Neolithic in HSK) has no dining room; residents eat where they stand.
+            // Skip the dining room when the resolved kit has no table or seat.
             if (kit.DefFor(SettlementRole.Table) != null && kit.DefFor(SettlementRole.Seat) != null)
                 Add(wanted, requirements, LayoutRoomKind.Dining, r);
             // Every distinct craft bench once, then more benches up to the population target.
@@ -1154,8 +1157,12 @@ namespace RealisticBases.Planning
         private static Template From(CatalogDef def, LayoutFixtureKind kind, SettlementRole? role, bool blocking = false)
         {
             if (def == null) return null;
-            // Only straight-ahead interaction offsets are modelled (every Core bench uses (0,0,-1)).
+            // Straight-ahead (0,0,-Z) and rear-access (0,0,+Z, rotated 180 degrees at spawn) interaction offsets are modelled.
             if (def.HasInteractionCell && (def.InteractionOffset.X != 0 || def.InteractionOffset.Z == 0)) return null;
+            int forwardGap = !def.HasInteractionCell ? 0
+                : def.InteractionOffset.Z < 0
+                    ? -def.InteractionOffset.Z - (def.SizeZ - 1) / 2
+                    : def.InteractionOffset.Z - def.SizeZ / 2;
             return new Template
             {
                 Definition = def,
@@ -1168,7 +1175,7 @@ namespace RealisticBases.Planning
                 Fuel = def.Fuel.Count > 0,
                 Blocking = blocking || def.Passability != CatalogPassability.Standable,
                 Interaction = def.HasInteractionCell,
-                Forward = def.HasInteractionCell ? Math.Max(1, Math.Abs(def.InteractionOffset.Z) - (def.SizeZ - 1) / 2) : 0,
+                Forward = def.HasInteractionCell ? Math.Max(1, forwardGap) : 0,
                 WallMounted = def.ThingClass == LayoutKit.CoolerThingClass,
                 SupportsSeat = def.SupportsSeatedWork,
                 StacksPerCell = Math.Max(1, def.MaxItemsInCell)

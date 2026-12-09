@@ -424,8 +424,6 @@ namespace RealisticBases.Planning
             return new LayoutEquipment(kit, demand, resources, stuff, adapted, estimate, rejection, notes, perimeter);
         }
 
-        // Every Core bench uses the straight-ahead offset (0,0,-1); other offsets are not modelled.
-        // HSK change: diagnostic detail for power_equipment_unresolved.
         private static string PowerDiag(LayoutKit kit, TechCatalog catalog)
         {
             var parts = new List<string>();
@@ -434,15 +432,17 @@ namespace RealisticBases.Planning
             if (catalog.TryGet(LayoutPowerModel.WoodGenerator, out CatalogDef wg))
                 foreach (string f in wg.Fuel)
                     parts.Add("fuel:" + f + "=" + (catalog.TryGet(f, out CatalogDef fd) ? catalog.Evaluate(fd, kit.Stage).Reason ?? "ok" : "absent"));
-            parts.Add("gen=" + (kit.Generator?.DefName ?? "null") + ",bat=" + (kit.Battery?.DefName ?? "null") + ",powered=" + kit.Powered);
-            return string.Join(",", parts);
+            parts.Add("gen=" + (kit.Generator?.DefName ?? "null"));
+            parts.Add("bat=" + (kit.Battery?.DefName ?? "null"));
+            return string.Join(";", parts);
         }
 
+        // Straight-ahead (0,0,-Z) and rear-access (0,0,+Z, rotated 180 degrees at spawn) offsets are modelled.
         private static string UnsupportedInteractionOffset(LayoutKit kit)
         {
             IEnumerable<CatalogDef> defs = LayoutKit.FurnishingRoles.Select(kit.DefFor).Concat(kit.WorkshopDefs).Concat(new[] { kit.Generator, kit.Battery });
             CatalogDef bad = defs.FirstOrDefault(d => d != null && d.HasInteractionCell && (d.InteractionOffset.X != 0 || d.InteractionOffset.Z == 0));
-            return bad == null ? null : bad.DefName + "(" + bad.InteractionOffset.X + "," + bad.InteractionOffset.Z + ")";
+            return bad == null ? null : bad.DefName;
         }
 
         private readonly Dictionary<long, LayoutRoomDemand> powerRooms = new Dictionary<long, LayoutRoomDemand>();

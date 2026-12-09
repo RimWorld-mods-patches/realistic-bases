@@ -30,10 +30,12 @@ internal static partial class Program
         int workers = workerArg >= 0 && workerArg + 1 < args.Length ? int.Parse(args[workerArg + 1]) : Environment.ProcessorCount;
         Stopwatch watch = Stopwatch.StartNew();
         Run("dense cell collections preserve map and overflow semantics", CellCollections);
-        Run("HSK derived research stages respect tech level, depth, prereqs and cycles", HskDerivedResearchStages);
-        Run("HSK non-electric stages reject powered buildings", HskNonElectricStageRejectsPoweredRoles);
-        Run("HSK loadout downgrades weapons to fit pricey modded catalogs", HskLoadoutWeaponDowngrade);
-        Run("HSK neolithic without table/seat/shelf skips dining and splits floor stockpiles", HskNeolithicNoShelfSplitsFloorStockpiles);
+        Run("research provider adds stage research without mutating vanilla", ResearchProviderAddsStageResearch);
+        Run("non-electric stages reject powered buildings", NonElectricStageRejectsPoweredRoles);
+        Run("opt-in weapon downgrade preserves resident role and budget", WeaponDowngradeIsOptInAndPreservesRole);
+        Run("stages without table/seat/shelf skip dining and split floor stockpiles", NoShelfStageSkipsDiningAndSplitsFloorStockpiles);
+        Run("even-depth benches with positive (0,+Z) offset compute exact access gap", EvenSizeBenchPositiveInteractionOffset);
+        Run("nutrition provider scales planned food and crop acreage", NutritionProviderUpdatesFoodSupplyPlan);
         Run("P4E laboratory stage matrix and compact quest exclusions", P4ELaboratoryStageMatrix);
         Run("P4E occupied room climate and power demand", P4EOccupiedRoomClimate);
         Run("P4E cardinal work dining seats and medical shelves", P4ESeatsAndMedicalShelves);

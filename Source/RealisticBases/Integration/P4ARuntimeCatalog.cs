@@ -50,7 +50,7 @@ namespace RealisticBases.Integration
                 if (Member(thing, "category")?.ToString() != "Building" || Member(thing, "designationCategory") == null) continue;
                 foreach (KeyValuePair<string, int> cost in Costs(Member(thing, "costList"))) referencedItems.Add(cost.Key);
                 foreach (object comp in Elements(Member(thing, "comps")))
-                    if (comp is CompProperties_Refuelable || comp.GetType().Name == "CompFueled_Properties")
+                    if (comp is CompProperties_Refuelable)
                         foreach (string f in Names(Member(Member(comp, "fuelFilter"), "thingDefs"))) referencedItems.Add(f);
             }
 
@@ -77,7 +77,7 @@ namespace RealisticBases.Integration
                 object glower = Elements(comps).FirstOrDefault(c => c is CompProperties_Glower);
                 object glowColor = Member(glower, "glowColor");
                 object power = Elements(comps).FirstOrDefault(c => c is CompProperties_Power);
-                object fuel = Elements(comps).FirstOrDefault(c => c is CompProperties_Refuelable || c.GetType().Name == "CompFueled_Properties");
+                object fuel = Elements(comps).FirstOrDefault(c => c is CompProperties_Refuelable);
                 object explosive = Elements(comps).FirstOrDefault(c => c is CompProperties_Explosive);
                 object affected = Elements(comps).FirstOrDefault(c => c is CompProperties_AffectedByFacilities);
                 object facility = Elements(comps).FirstOrDefault(c => c is CompProperties_Facility);
@@ -127,7 +127,6 @@ namespace RealisticBases.Integration
                 .Select(project => new CatalogResearch(project.defName, Tier(Member(project, "techLevel")),
                     Names(Member(project, "prerequisites")).Concat(Names(Member(project, "hiddenPrerequisites")))))
                 .ToList();
-            TechStageModel.UseDerivedResearch(projects);
             return new TechCatalog("runtime:" + VersionControl.CurrentVersionStringWithRev, defs, projects);
         }
 
@@ -138,7 +137,8 @@ namespace RealisticBases.Integration
             if (kind == "Building" && Member(thing, "designationCategory") != null) { category = CatalogCategory.Building; return true; }
             if (kind != "Item") return false;
             if (Member(thing, "apparel") != null) { category = CatalogCategory.Apparel; return true; }
-            if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) || referencedItems.Contains(thing.defName) ||
+            if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) ||
+                (referencedItems.Contains(thing.defName) && thing.modContentPack?.IsCoreMod != true) ||
                 thing.defName.StartsWith("Shell_", StringComparison.Ordinal) ||
                 Names(Member(thing, "thingCategories")).Contains("StoneChunks")) return true;
             if (Names(Member(thing, "weaponTags")).Any() || Names(Member(thing, "thingCategories")).Any(c => c.StartsWith("Weapons", StringComparison.Ordinal)))
