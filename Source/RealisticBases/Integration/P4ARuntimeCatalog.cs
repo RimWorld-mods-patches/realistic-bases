@@ -138,7 +138,7 @@ namespace RealisticBases.Integration
             if (kind != "Item") return false;
             if (Member(thing, "apparel") != null) { category = CatalogCategory.Apparel; return true; }
             if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) ||
-                (referencedItems.Contains(thing.defName) && thing.modContentPack?.IsCoreMod != true) ||
+                (referencedItems.Contains(thing.defName) && thing.modContentPack?.IsOfficialMod != true) ||
                 thing.defName.StartsWith("Shell_", StringComparison.Ordinal) ||
                 Names(Member(thing, "thingCategories")).Contains("StoneChunks")) return true;
             if (Names(Member(thing, "weaponTags")).Any() || Names(Member(thing, "thingCategories")).Any(c => c.StartsWith("Weapons", StringComparison.Ordinal)))

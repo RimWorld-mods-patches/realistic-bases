@@ -275,6 +275,7 @@ namespace RealisticBases.Planning
                     diagnostics.InsertRange(0, missing.Select(r => EssentialUnresolved + ":" + r.Role));
                     return new RoleResolutionSet(stage, current, resolutions, stepDowns, diagnostics, false, catalog.Digest, table.Digest);
                 }
+                lower = TechStageModel.ApplyResearchProviders(lower, catalog.Research);
                 stepDowns.Add(StepDown + ":" + current.Level + "->" + lower.Level + ":" + EssentialUnresolved + ":" +
                     string.Join(",", missing.Select(r => r.Role.ToString())));
                 current = lower;

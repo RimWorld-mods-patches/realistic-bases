@@ -81,15 +81,6 @@ namespace RealisticBases.Integration
                 worldState.GetOrCreate(settlement.ID, settlement.Faction).ordinaryWealthPercent = wealthPercent;
                 stageMode += "/debug-funded-wealth";
             }
-            OrdinarySettlementBudget populationBudget = wealthPercent == 0 ? null :
-                OrdinarySettlementPopulation.Create(profile, stage, climate, wealthPercent);
-            P5StockSnapshot saleStock = populationBudget == null ? null : P5PhysicalSaleStock.AcquireForGeneration(settlement);
-            var retained = populationBudget == null ? new List<Thing>() :
-                worldState.FindExisting(settlement.ID).allocatedReserves.ToList();
-            int retainedOrdinary = retained.Where(t => t.TryGetComp<CompRottable>() == null)
-                .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
-            int retainedPerishable = retained.Where(t => t.TryGetComp<CompRottable>() != null)
-                .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
             float maintenanceFactor = Find.Storyteller?.difficulty?.maintenanceCostFactor ?? 1f;
             if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor)
             {
@@ -99,6 +90,16 @@ namespace RealisticBases.Integration
             TechCatalog catalog = cachedCatalog;
             stage = TechStageModel.ApplyResearchProviders(stage, catalog.Research);
             double dailyNutrition = SettlementNutritionModel.ResolveDailyNutrition(stage.Level, profile.DailyNutritionPerResident);
+
+            OrdinarySettlementBudget populationBudget = wealthPercent == 0 ? null :
+                OrdinarySettlementPopulation.Create(profile, stage, climate, wealthPercent);
+            P5StockSnapshot saleStock = populationBudget == null ? null : P5PhysicalSaleStock.AcquireForGeneration(settlement);
+            var retained = populationBudget == null ? new List<Thing>() :
+                worldState.FindExisting(settlement.ID).allocatedReserves.ToList();
+            int retainedOrdinary = retained.Where(t => t.TryGetComp<CompRottable>() == null)
+                .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
+            int retainedPerishable = retained.Where(t => t.TryGetComp<CompRottable>() != null)
+                .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
 
             // P5.4: keep the revisited layout unless its storage demand grew.
             P0SettlementState planned = populationBudget == null ? null : worldState.FindExisting(settlement.ID);

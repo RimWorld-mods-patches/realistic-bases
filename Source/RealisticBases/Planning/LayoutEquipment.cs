@@ -437,11 +437,11 @@ namespace RealisticBases.Planning
             return string.Join(";", parts);
         }
 
-        // Straight-ahead (0,0,-Z) and rear-access (0,0,+Z, rotated 180 degrees at spawn) offsets are modelled.
+        // Straight-ahead (0,0,-Z) and rear-access (0,0,+Z, rotated 180 degrees at spawn) offsets outside the footprint are modelled.
         private static string UnsupportedInteractionOffset(LayoutKit kit)
         {
             IEnumerable<CatalogDef> defs = LayoutKit.FurnishingRoles.Select(kit.DefFor).Concat(kit.WorkshopDefs).Concat(new[] { kit.Generator, kit.Battery });
-            CatalogDef bad = defs.FirstOrDefault(d => d != null && d.HasInteractionCell && (d.InteractionOffset.X != 0 || d.InteractionOffset.Z == 0));
+            CatalogDef bad = defs.FirstOrDefault(d => d != null && d.HasInteractionCell && LayoutFurnishing.InteractionForwardGap(d) < 1);
             return bad == null ? null : bad.DefName;
         }
 

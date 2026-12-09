@@ -142,6 +142,17 @@ internal static partial class Program
         // Access cell must be immediately adjacent (Manhattan distance 1) to the 3x2 bench footprint, not 2 cells away.
         int minDist = bench.Cells.Min(c => Math.Abs(c.X - bench.Access[0].X) + Math.Abs(c.Z - bench.Access[0].Z));
         True(minDist == 1, "even-depth (0,+2) bench access cell has gap 1 (not off by one)");
+
+        // A 3x2 bench with (0, +1) places its interaction cell inside the footprint (gap = 1 - 2/2 = 0) and must reject.
+        var insideDefs = new List<CatalogDef>(CoreCatalog.Defs.Where(d => d.DefName != "ElectricSmithy"));
+        insideDefs.Add(new CatalogDef("ElectricSmithy", CatalogCategory.Building, TechTier.Industrial, new[] { "Smithing", "Electricity" },
+            3, 2, new[] { "Metallic" }, 50, null, null, null, null, null, null,
+            basePowerConsumption: 210, hasInteractionCell: true, interactionOffset: new GridPoint(0, 1),
+            passability: CatalogPassability.PassThroughOnly, marketValue: 200, thingClass: "Building_WorkTable",
+            designationCategory: "Production", supportsSeatedWork: true));
+        LayoutEquipment insideEq = LayoutEquipment.Resolve(req, new TechCatalog("mod-even-inside", insideDefs, CoreCatalog.Research), LayoutLocalResources.Default, 1, 1);
+        True(insideEq.Rejection == LayoutEquipment.InteractionOffsetUnsupported + ":ElectricSmithy",
+            "even-depth (0,+1) offset inside footprint rejects cleanly");
     }
 
     private static void NutritionProviderUpdatesFoodSupplyPlan()

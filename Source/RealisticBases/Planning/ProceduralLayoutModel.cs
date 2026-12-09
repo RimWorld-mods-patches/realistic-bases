@@ -1153,16 +1153,24 @@ namespace RealisticBases.Planning
             public int StacksPerCell = 1;
         }
 
+        // Returns the clearance gap (>= 1) from the bench footprint to its interaction cell for modelled
+        // straight-ahead (0,0,-Z) or rear-access (0,0,+Z, rotated 180 degrees at spawn) offsets, or 0 if unsupported.
+        internal static int InteractionForwardGap(CatalogDef def)
+        {
+            if (def == null || !def.HasInteractionCell) return 0;
+            if (def.InteractionOffset.X != 0 || def.InteractionOffset.Z == 0) return 0;
+            int gap = def.InteractionOffset.Z < 0
+                ? -def.InteractionOffset.Z - (def.SizeZ - 1) / 2
+                : def.InteractionOffset.Z - def.SizeZ / 2;
+            return gap >= 1 ? gap : 0;
+        }
+
         // Footprint along the wall (SizeX) and into the room (SizeZ), vanilla north rotation.
         private static Template From(CatalogDef def, LayoutFixtureKind kind, SettlementRole? role, bool blocking = false)
         {
             if (def == null) return null;
-            // Straight-ahead (0,0,-Z) and rear-access (0,0,+Z, rotated 180 degrees at spawn) interaction offsets are modelled.
-            if (def.HasInteractionCell && (def.InteractionOffset.X != 0 || def.InteractionOffset.Z == 0)) return null;
-            int forwardGap = !def.HasInteractionCell ? 0
-                : def.InteractionOffset.Z < 0
-                    ? -def.InteractionOffset.Z - (def.SizeZ - 1) / 2
-                    : def.InteractionOffset.Z - def.SizeZ / 2;
+            int forwardGap = def.HasInteractionCell ? InteractionForwardGap(def) : 0;
+            if (def.HasInteractionCell && forwardGap < 1) return null;
             return new Template
             {
                 Definition = def,
@@ -1175,7 +1183,7 @@ namespace RealisticBases.Planning
                 Fuel = def.Fuel.Count > 0,
                 Blocking = blocking || def.Passability != CatalogPassability.Standable,
                 Interaction = def.HasInteractionCell,
-                Forward = def.HasInteractionCell ? Math.Max(1, forwardGap) : 0,
+                Forward = forwardGap,
                 WallMounted = def.ThingClass == LayoutKit.CoolerThingClass,
                 SupportsSeat = def.SupportsSeatedWork,
                 StacksPerCell = Math.Max(1, def.MaxItemsInCell)
