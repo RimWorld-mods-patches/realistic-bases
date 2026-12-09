@@ -2997,7 +2997,7 @@ namespace RealisticBases.Planning
                 }
             if (best == null)
                 return magazineRepairs < 2 && AddBranch("mortar-magazine-" + magazineRepairs) && PlaceCourt(magazineRepairs + 1);
-            int artilleryValue = P4EArtillery.ImportValue(input.Catalog, courts.Count + 1);
+            int artilleryValue = P4EArtillery.ImportValue(input.Catalog, courts.Count + 1, input.Equipment.Kit.MortarDef);
             if (artilleryValue > input.Requirements.BaseImportValueLimit)
             { notes.Add("mortar_import_budget:" + artilleryValue); return false; }
             courts.Add(new LayoutFixture(LayoutFixtureKind.MortarCourt, "MortarCourtReservation", best.Bounds.Points(), access,

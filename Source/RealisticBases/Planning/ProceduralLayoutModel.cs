@@ -501,7 +501,8 @@ namespace RealisticBases.Planning
 
         public ProceduralLayoutInput(LayoutRequirements requirements, TerrainSnapshot terrain, ulong seed, TechCatalog catalog,
             LayoutFortificationReservation fortification = null, LayoutSearchBudget budget = null, LayoutLocalResources resources = null,
-            P4DQuestContract questContract = null, ILayoutEngine engine = null, int plannerDegree = 1)
+            P4DQuestContract questContract = null, ILayoutEngine engine = null, int plannerDegree = 1,
+            IReadOnlyList<string> customTurretPool = null, string customMortarDefName = null)
         {
             if (plannerDegree < 1 || plannerDegree > 8) throw new ArgumentOutOfRangeException(nameof(plannerDegree));
             Engine = engine ?? ClustersLayoutEngine.Instance;
@@ -516,6 +517,9 @@ namespace RealisticBases.Planning
             Fortification = fortification ?? new LayoutFortificationReservation();
             Budget = budget ?? LayoutSearchBudget.ForPopulation(requirements.Residents);
             Resources = resources ?? LayoutLocalResources.Default;
+            CustomTurretPool = new ReadOnlyCollection<string>((customTurretPool ?? Enumerable.Empty<string>())
+                .Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToList());
+            CustomMortarDefName = string.IsNullOrEmpty(customMortarDefName) ? null : customMortarDefName;
             Digest = ComputeDigest();
         }
 
@@ -531,6 +535,8 @@ namespace RealisticBases.Planning
         public LayoutFortificationReservation Fortification { get; }
         public LayoutSearchBudget Budget { get; }
         public LayoutLocalResources Resources { get; }
+        public IReadOnlyList<string> CustomTurretPool { get; }
+        public string CustomMortarDefName { get; }
         public string Digest { get; }
         // Deterministic from the other inputs; computed once and shared by planner and validator.
         public LayoutEquipment Equipment => equipment ?? (equipment = LayoutEquipment.Resolve(this));
@@ -546,6 +552,13 @@ namespace RealisticBases.Planning
             hash = StableHash.Add(hash, Catalog.Digest);
             hash = StableHash.Add(hash, Resources.Digest);
             hash = StableHash.Add(hash, Seed);
+            if (CustomTurretPool.Count > 0)
+            {
+                hash = StableHash.Add(hash, "custom-turret-pool");
+                hash = CatalogDef.AddList(hash, CustomTurretPool);
+            }
+            if (!string.IsNullOrEmpty(CustomMortarDefName))
+                hash = StableHash.Add(hash, "custom-mortar:" + CustomMortarDefName);
             LayoutFortificationReservation f = Fortification;
             foreach (int value in new[] { f.WallLayers, f.Setback, f.OuterClearance, f.VestibuleDepth, f.DesiredGates, f.MinimumGates })
                 hash = StableHash.Add(hash, value);

@@ -36,6 +36,7 @@ internal static partial class Program
         Run("stages without table/seat/shelf skip dining and split floor stockpiles", NoShelfStageSkipsDiningAndSplitsFloorStockpiles);
         Run("even-depth benches with positive (0,+Z) offset compute exact access gap", EvenSizeBenchPositiveInteractionOffset);
         Run("nutrition provider scales planned food and crop acreage", NutritionProviderUpdatesFoodSupplyPlan);
+        Run("provider API priority, null pass-through, weapon ammo funding, and turret supply kinds", ProviderApiPriorityPassAndAmmoFunding);
         Run("P4E laboratory stage matrix and compact quest exclusions", P4ELaboratoryStageMatrix);
         Run("P4E occupied room climate and power demand", P4EOccupiedRoomClimate);
         Run("P4E cardinal work dining seats and medical shelves", P4ESeatsAndMedicalShelves);

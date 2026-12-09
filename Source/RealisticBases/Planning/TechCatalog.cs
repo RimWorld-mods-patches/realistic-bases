@@ -24,6 +24,14 @@ namespace RealisticBases.Planning
         Impassable
     }
 
+    public enum TurretSupplyKind
+    {
+        Refuelable,
+        ProviderSupplied,
+        NoneRequired,
+        UnknownModded
+    }
+
     public sealed class CatalogDef
     {
         public CatalogDef(string defName, CatalogCategory category, TechTier techLevel = TechTier.Undefined,
@@ -40,7 +48,9 @@ namespace RealisticBases.Planning
             IEnumerable<string> linkableFacilities = null, double facilityMaxDistance = 0, bool isSittable = false,
             bool supportsSeatedWork = false, bool? supportsQuality = null, int maxItemsInCell = 1,
             double nutrition = 0, double growFertility = 0, double growLightRadius = 0,
-            double glowRadius = 0, int glowStrength = 0, bool blocksLight = false, bool? blocksRoom = null)
+            double glowRadius = 0, int glowStrength = 0, bool blocksLight = false, bool? blocksRoom = null,
+            TurretSupplyKind turretSupply = TurretSupplyKind.Refuelable, IEnumerable<string> mortarShells = null,
+            string weaponAmmoDefName = null, int weaponAmmoRounds = 0)
         {
             if (new[] { nutrition, growFertility, growLightRadius, glowRadius, (double)glowStrength }.Any(value =>
                 value < 0 || double.IsNaN(value) || double.IsInfinity(value)))
@@ -114,6 +124,10 @@ namespace RealisticBases.Planning
             SupportsQuality = supportsQuality ?? (category == CatalogCategory.Weapon || category == CatalogCategory.Apparel);
             SupportsSeatedWork = supportsSeatedWork || ThingClass == "Building_WorkTable" ||
                 ThingClass == "Building_WorkTable_HeatPush" || ThingClass == "Building_ResearchBench";
+            TurretSupply = turretSupply;
+            MortarShells = List(mortarShells);
+            WeaponAmmoDefName = weaponAmmoDefName ?? string.Empty;
+            WeaponAmmoRounds = Math.Max(0, weaponAmmoRounds);
         }
 
         public string DefName { get; }
@@ -166,6 +180,10 @@ namespace RealisticBases.Planning
         public bool FuelFactorByDifficulty { get; }
         public double ExplosionRadius { get; }
         public double CombatPower { get; }
+        public TurretSupplyKind TurretSupply { get; }
+        public IReadOnlyList<string> MortarShells { get; }
+        public string WeaponAmmoDefName { get; }
+        public int WeaponAmmoRounds { get; }
         public IReadOnlyList<string> LinkableFacilities { get; }
         public double FacilityMaxDistance { get; }
         public bool IsSittable { get; }

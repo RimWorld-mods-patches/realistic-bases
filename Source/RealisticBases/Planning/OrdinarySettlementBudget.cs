@@ -9,7 +9,7 @@ namespace RealisticBases.Planning
     {
         internal OrdinarySettlementBudget(int wealthPercent, int equipmentValue, int importValue, int residentCost,
             int defenseAllowancePercent = 100, int baseImportValue = -1,
-            int defenseImportReserveValue = 0, int defenseReserveWatts = 0)
+            int defenseImportReserveValue = 0, int defenseReserveWatts = 0, int? residentsOverride = null)
         {
             WealthPercent = wealthPercent;
             EquipmentValue = equipmentValue;
@@ -19,7 +19,16 @@ namespace RealisticBases.Planning
             BaseImportValue = baseImportValue < 0 ? importValue : baseImportValue;
             DefenseImportReserveValue = defenseImportReserveValue;
             DefenseReserveWatts = defenseReserveWatts;
-            Residents = OrdinarySettlementPopulation.AffordableResidents(equipmentValue, residentCost);
+            Residents = residentsOverride ?? OrdinarySettlementPopulation.AffordableResidents(equipmentValue, residentCost);
+        }
+
+        internal OrdinarySettlementBudget WithSizingOverride(int? residents, int? equipmentBudget, int? defenseAllowancePercent)
+        {
+            int nextResidents = residents ?? Residents;
+            int nextEquipment = equipmentBudget ?? EquipmentValue;
+            int nextDefense = defenseAllowancePercent ?? DefenseAllowancePercent;
+            return new OrdinarySettlementBudget(WealthPercent, nextEquipment, ImportValue, StandardResidentCost,
+                nextDefense, BaseImportValue, DefenseImportReserveValue, DefenseReserveWatts, nextResidents);
         }
 
         public int WealthPercent { get; }

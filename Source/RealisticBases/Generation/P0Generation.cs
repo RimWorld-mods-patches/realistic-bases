@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RealisticBases.Api;
 using RealisticBases.Core;
 using RealisticBases.Persistence;
 using RealisticBases.AI;
@@ -178,6 +179,8 @@ namespace RealisticBases.Generation
             finally
             {
                 if (fallbackReason != null) RunVanillaFallback(map, settlement, parms, fallbackReason);
+                ulong postSeed = (ulong)(uint)Gen.HashCombineInt(Find.World?.info?.Seed ?? 0, map.Tile.tileId);
+                RealisticBasesApi.NotifyPostSpawn(map, settlement, settlement.Faction.def.techLevel, fallbackReason == null, postSeed);
             }
         }
 

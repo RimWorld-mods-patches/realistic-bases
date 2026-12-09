@@ -31,10 +31,11 @@ namespace RealisticBases.Planning
 
         // A shared encounter reserve, not a reserve per mortar. Embedded
         // barrels and construction are charged exactly once per gun.
-        public static int ImportValue(TechCatalog catalog, int guns)
+        public static int ImportValue(TechCatalog catalog, int guns, string mortarDefName = null)
         {
             if (guns == 0) return 0;
-            if (!catalog.TryGet("Turret_Mortar", out CatalogDef gun)) return int.MaxValue;
+            string gunDef = string.IsNullOrEmpty(mortarDefName) ? LayoutKit.MortarDefName : mortarDefName;
+            if (!catalog.TryGet(gunDef, out CatalogDef gun)) return int.MaxValue;
             double value = 0;
             foreach (var cost in gun.CostList)
             {
@@ -49,8 +50,19 @@ namespace RealisticBases.Planning
             // Only the declared six-hour duty is an import charge; the larger
             // per-gun magazine (P3EncounterProfiles.HeShellsPerMortar) is the
             // settlement's operating stock, logged apart from this budget.
-            foreach (var stock in new[] { new KeyValuePair<string, int>("Shell_HighExplosive", 12 * guns),
-                new KeyValuePair<string, int>("Shell_Incendiary", 2), new KeyValuePair<string, int>("ReinforcedBarrel", 2 + guns) })
+            string primaryShell = gun.MortarShells.Count > 0 ? gun.MortarShells[0] : "Shell_HighExplosive";
+            string secondaryShell = gun.MortarShells.Count > 0
+                ? (gun.MortarShells.Count > 1 ? gun.MortarShells[1] : null)
+                : "Shell_Incendiary";
+            List<KeyValuePair<string, int>> stocks = new List<KeyValuePair<string, int>>
+            {
+                new KeyValuePair<string, int>(primaryShell, 12 * guns)
+            };
+            if (!string.IsNullOrEmpty(secondaryShell))
+                stocks.Add(new KeyValuePair<string, int>(secondaryShell, 2));
+            if (gun.MortarShells.Count == 0 || catalog.TryGet("ReinforcedBarrel", out _))
+                stocks.Add(new KeyValuePair<string, int>("ReinforcedBarrel", 2 + guns));
+            foreach (var stock in stocks)
             {
                 if (!catalog.TryGet(stock.Key, out CatalogDef item)) return int.MaxValue;
                 value += stock.Value * item.MarketValue;
@@ -138,16 +150,18 @@ namespace RealisticBases.Planning
             SettlementRole.CraftStonecutting
         });
 
-        internal LayoutKit(LayoutRequirements requirements, TechCatalog catalog, RoleResolutionSet roles, string generatorDefName = null)
+        internal LayoutKit(LayoutRequirements requirements, TechCatalog catalog, RoleResolutionSet roles,
+            string generatorDefName = null, string customMortarDefName = null)
         {
             Catalog = catalog;
             Roles = roles;
             Powered = FurnishingRoles.Select(DefFor).Any(d => d != null && d.BasePowerConsumption > 0);
             CatalogDef cool = DefFor(SettlementRole.Cool);
             Refrigerated = requirements.Refrigerated && cool != null && cool.ThingClass == CoolerThingClass;
+            MortarDef = string.IsNullOrEmpty(customMortarDefName) ? MortarDefName : customMortarDefName;
             // A quest camp has artillery only when the quest advertises it.
             MortarCapable = (!requirements.CompactQuestCamp || requirements.QuestArtillery > 0) &&
-                requirements.Electric && catalog.IsLegal(MortarDefName, roles.Stage);
+                requirements.Electric && catalog.IsLegal(MortarDef, roles.Stage);
             List<CatalogDef> workshop = new List<CatalogDef>();
             foreach (SettlementRole role in CraftRoles)
             {
@@ -175,6 +189,7 @@ namespace RealisticBases.Planning
         public SettlementTechStage Stage => Roles.Stage;
         public bool Powered { get; }
         public bool Refrigerated { get; }
+        public string MortarDef { get; }
         public bool MortarCapable { get; }
         // Fueled generators heat their room: a vent to outdoor air, when legal.
         public CatalogDef Vent { get; }
@@ -358,11 +373,12 @@ namespace RealisticBases.Planning
         public static LayoutEquipment Resolve(ProceduralLayoutInput input)
         {
             if (input == null) throw new ArgumentNullException(nameof(input));
-            return Resolve(input.Requirements, input.Catalog, input.Resources, input.Fortification.DesiredGates, input.Seed);
+            return Resolve(input.Requirements, input.Catalog, input.Resources, input.Fortification.DesiredGates, input.Seed,
+                input.CustomMortarDefName);
         }
 
         public static LayoutEquipment Resolve(LayoutRequirements requirements, TechCatalog catalog, LayoutLocalResources resources,
-            int desiredGates, ulong seed)
+            int desiredGates, ulong seed, string customMortarDefName = null)
         {
             if (requirements == null) throw new ArgumentNullException(nameof(requirements));
             if (catalog == null) throw new ArgumentNullException(nameof(catalog));
@@ -370,7 +386,7 @@ namespace RealisticBases.Planning
             ulong roomSeed = LayoutSeed.Sub(seed, "rooms");
             List<string> notes = new List<string>();
             SettlementTechStage stage = requirements.Stage;
-            LayoutKit kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage));
+            LayoutKit kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage), customMortarDefName: customMortarDefName);
             LayoutDemandSet demand = LayoutDemandModel.Derive(requirements, kit, roomSeed);
             string generatorChoice = null;
             bool adapted = false;
@@ -382,7 +398,7 @@ namespace RealisticBases.Planning
                 if ((long)resources.LocalWoodYield * WoodScarcityDenominator < need * WoodScarcityNumerator)
                 {
                     stage = stage.WithAdaptation(StonecuttingResearch, "wood " + resources.LocalWoodYield + "/" + need);
-                    kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage));
+                    kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage), customMortarDefName: customMortarDefName);
                     demand = LayoutDemandModel.Derive(requirements, kit, roomSeed);
                     adapted = true;
                     notes.Add("adaptation:" + StonecuttingResearch + ":wood " + resources.LocalWoodYield + "/" + need);
@@ -398,7 +414,7 @@ namespace RealisticBases.Planning
                 generatorChoice = chosen.DefName;
                 if (kit.Generator == null || kit.Generator.DefName != generatorChoice)
                 {
-                    kit = new LayoutKit(requirements, catalog, kit.Roles, generatorChoice);
+                    kit = new LayoutKit(requirements, catalog, kit.Roles, generatorChoice, customMortarDefName);
                     demand = LayoutDemandModel.Derive(requirements, kit, roomSeed);
                 }
                 int stock = LayoutPowerModel.WarehouseFuel(kit.Generator, demand.PowerGenerators);
@@ -598,7 +614,8 @@ namespace RealisticBases.Planning
             int generatorImported = woodGenerator ? (int)Math.Min(generatorFuel, imported) : otherFuelImported;
             CatalogDef woodDef;
             double woodValue = catalog.TryGet(Wood, out woodDef) ? woodDef.MarketValue : 0;
-            int artillery = P4EArtillery.ImportValue(catalog, fixtureList.Count(f => f.Key == LayoutKit.MortarDefName));
+            int artillery = P4EArtillery.ImportValue(catalog,
+                fixtureList.Count(f => f.Key == LayoutKit.MortarDefName || f.Key == kit.MortarDef), kit.MortarDef);
             int agriculture = fixtureList.Where(f => f.Key == LayoutFoodSupplyPlanner.Basin || f.Key == LayoutFoodSupplyPlanner.GrowLamp)
                 .Sum(f => P4EArtillery.ConstructionValue(catalog, f.Key));
             int importValue = artillery == int.MaxValue || defensePowerImports == int.MaxValue ? int.MaxValue :
