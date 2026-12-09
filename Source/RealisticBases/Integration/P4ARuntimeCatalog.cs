@@ -44,11 +44,21 @@ namespace RealisticBases.Integration
                 }
             }
 
+            HashSet<string> referencedItems = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ThingDef thing in things)
+            {
+                if (Member(thing, "category")?.ToString() != "Building" || Member(thing, "designationCategory") == null) continue;
+                foreach (KeyValuePair<string, int> cost in Costs(Member(thing, "costList"))) referencedItems.Add(cost.Key);
+                foreach (object comp in Elements(Member(thing, "comps")))
+                    if (comp is CompProperties_Refuelable)
+                        foreach (string f in Names(Member(Member(comp, "fuelFilter"), "thingDefs"))) referencedItems.Add(f);
+            }
+
             List<CatalogDef> defs = new List<CatalogDef>();
             foreach (ThingDef thing in things)
             {
                 CatalogCategory category;
-                if (!Select(thing, out category)) continue;
+                if (!Select(thing, referencedItems, out category)) continue;
                 object recipeMaker = Member(thing, "recipeMaker");
                 AddAll(producers, thing.defName, Names(Member(recipeMaker, "recipeUsers")));
                 IEnumerable<string> stuffProvides = Names(Member(Member(thing, "stuffProps"), "categories"));
@@ -64,13 +74,13 @@ namespace RealisticBases.Integration
                 object size = Member(thing, "size");
                 object offset = Member(thing, "interactionCellOffset");
                 object comps = Member(thing, "comps");
-                object glower = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Glower");
+                object glower = Elements(comps).FirstOrDefault(c => c is CompProperties_Glower);
                 object glowColor = Member(glower, "glowColor");
-                object power = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Power");
-                object fuel = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Refuelable");
-                object explosive = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Explosive");
-                object affected = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_AffectedByFacilities");
-                object facility = Elements(comps).FirstOrDefault(c => c.GetType().Name == "CompProperties_Facility");
+                object power = Elements(comps).FirstOrDefault(c => c is CompProperties_Power);
+                object fuel = Elements(comps).FirstOrDefault(c => c is CompProperties_Refuelable);
+                object explosive = Elements(comps).FirstOrDefault(c => c is CompProperties_Explosive);
+                object affected = Elements(comps).FirstOrDefault(c => c is CompProperties_AffectedByFacilities);
+                object facility = Elements(comps).FirstOrDefault(c => c is CompProperties_Facility);
                 double value = Stat(thing, "MarketValue");
                 double work = Math.Max(Stat(thing, "WorkToMake"), Stat(thing, "WorkToBuild"));
                 object building = Member(thing, "building");
@@ -85,7 +95,7 @@ namespace RealisticBases.Integration
                     Int(Member(thing, "costStuffCount")), Costs(Member(thing, "costList")), stuffProvides,
                     Names(Member(thing, "weaponTags")), Names(Member(Member(thing, "apparel"), "tags")),
                     Names(Member(Member(thing, "apparel"), "layers")), Names(Member(Member(thing, "apparel"), "bodyPartGroups")),
-                    Int(Member(power, "basePowerConsumption")), Names(Member(Member(fuel, "fuelFilter"), "thingDefs")),
+                    power is CompProperties_Power cp ? (int)Math.Round(cp.PowerConsumption) : Int(Member(power, "basePowerConsumption")), Names(Member(Member(fuel, "fuelFilter"), "thingDefs")),
                     Number(Member(fuel, "fuelConsumptionRate")), Bool(Member(thing, "hasInteractionCell")),
                     new GridPoint(Int(Member(offset, "x")), Int(Member(offset, "z"))),
                     Passability(Member(thing, "passability")), value,
@@ -120,14 +130,16 @@ namespace RealisticBases.Integration
             return new TechCatalog("runtime:" + VersionControl.CurrentVersionStringWithRev, defs, projects);
         }
 
-        private static bool Select(ThingDef thing, out CatalogCategory category)
+        private static bool Select(ThingDef thing, ISet<string> referencedItems, out CatalogCategory category)
         {
             category = CatalogCategory.Item;
             string kind = Member(thing, "category")?.ToString();
             if (kind == "Building" && Member(thing, "designationCategory") != null) { category = CatalogCategory.Building; return true; }
             if (kind != "Item") return false;
             if (Member(thing, "apparel") != null) { category = CatalogCategory.Apparel; return true; }
-            if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) || thing.defName.StartsWith("Shell_", StringComparison.Ordinal) ||
+            if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) ||
+                (referencedItems.Contains(thing.defName) && thing.modContentPack?.IsOfficialMod != true) ||
+                thing.defName.StartsWith("Shell_", StringComparison.Ordinal) ||
                 Names(Member(thing, "thingCategories")).Contains("StoneChunks")) return true;
             if (Names(Member(thing, "weaponTags")).Any() || Names(Member(thing, "thingCategories")).Any(c => c.StartsWith("Weapons", StringComparison.Ordinal)))
             {
@@ -141,12 +153,15 @@ namespace RealisticBases.Integration
         private static object Member(object source, string name)
         {
             if (source == null) return null;
-            Type type = source.GetType();
-            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-            FieldInfo field = type.GetField(name, flags);
-            if (field != null) return field.GetValue(source);
-            PropertyInfo property = type.GetProperty(name, flags);
-            return property == null ? null : property.GetValue(source, null);
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+            for (Type type = source.GetType(); type != null; type = type.BaseType)
+            {
+                FieldInfo field = type.GetField(name, flags);
+                if (field != null) return field.GetValue(source);
+                PropertyInfo property = type.GetProperty(name, flags);
+                if (property != null) return property.GetValue(source, null);
+            }
+            return null;
         }
         private static IEnumerable<object> Elements(object source) => source is IEnumerable sequence && !(source is string)
             ? sequence.Cast<object>().Where(v => v != null) : Enumerable.Empty<object>();

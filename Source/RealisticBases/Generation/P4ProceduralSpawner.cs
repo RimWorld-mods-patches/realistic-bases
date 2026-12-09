@@ -62,7 +62,7 @@ namespace RealisticBases.Generation
                 layout.Excavation.Where(c => !layout.RetainedThickRoof.Contains(c) && input.Terrain[c].Has(TerrainTraits.Roofed)),
                 roofsToBuild, layout.NaturalWalls, retainedThickRoofCells: layout.RetainedThickRoof);
             HashSet<GridPoint> coolers = new HashSet<GridPoint>(layout.AllFixtures
-                .Where(f => LayoutFixtureKinds.ThroughWall(f.Kind)).SelectMany(f => f.Cells));
+                .Where(f => LayoutFixtureKinds.ThroughWall(f.Kind) && IsEdificeFixture(f.DefName)).SelectMany(f => f.Cells));
             HashSet<GridPoint> natural = new HashSet<GridPoint>(layout.NaturalWalls.Concat(layout.Rooms.SelectMany(r => r.NaturalWalls)));
             // Cooler exhaust pockets are sealed by their own walls; their cleared roof is part of the
             // excavation-without-retained-roof clearance above.
@@ -1224,6 +1224,12 @@ namespace RealisticBases.Generation
             comp.SetQuality((QualityCategory)(int)quality.Value, ArtGenerationContext.Outsider);
         }
 
+        private static bool IsEdificeFixture(string defName)
+        {
+            ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(defName);
+            return def == null || def.IsEdifice();
+        }
+
         private static int AuditCoolerExhaust(Map map, ProceduralLayout layout)
         {
             int count = 0, freezerCount = 0, roomCount = 0, ventCount = 0, furnishedColdSides = 0;
@@ -1249,12 +1255,13 @@ namespace RealisticBases.Generation
                     }
                     if (cooler.Kind == LayoutFixtureKind.WallVent)
                     {
-                        if (!(ToCell(cooler.Cells[0]).GetEdifice(map) is Building_Vent))
+                        if (!ToCell(cooler.Cells[0]).GetThingList(map).OfType<Building_Vent>().Any())
                             throw new InvalidOperationException("Generator vent did not spawn: " + room.Id);
                         ventCount++;
                         continue;
                     }
-                    CompTempControl control = ToCell(cooler.Cells[0]).GetEdifice(map)?.TryGetComp<CompTempControl>();
+                    CompTempControl control = ToCell(cooler.Cells[0]).GetThingList(map)
+                        .Select(t => t.TryGetComp<CompTempControl>()).FirstOrDefault(c => c != null);
                     if (control == null || control.TargetTemperature != SettlementTemperatureTargets.ForRoom(room.Kind))
                         throw new InvalidOperationException("Cooler target temperature differs from room policy: " + room.Id);
                     if (room.Kind == LayoutRoomKind.Freezer) freezerCount++;

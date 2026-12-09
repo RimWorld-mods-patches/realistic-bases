@@ -89,9 +89,20 @@ namespace RealisticBases.Generation
             {
                 return true;
             }
+            if (!(thing is Building))
+            {
+                return false;
+            }
+            if (thing.def?.building?.isTrap == true)
+            {
+                return true;
+            }
             string name = thing.def?.defName ?? string.Empty;
-            return name.IndexOf("IED", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("Trap", StringComparison.OrdinalIgnoreCase) >= 0;
+            return name.StartsWith("Trap", StringComparison.Ordinal) ||
+                   name.IndexOf("_Trap", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("TrapIED", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.StartsWith("IED", StringComparison.Ordinal) ||
+                   name.IndexOf("_IED", StringComparison.OrdinalIgnoreCase) >= 0;
         }
     }
 

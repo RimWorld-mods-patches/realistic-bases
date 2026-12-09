@@ -13,6 +13,13 @@ namespace RealisticBases.Planning
         public const int Schema = 1;
     }
 
+    // Allows an addon to mark mod-specific research projects as done at a settlement tech stage
+    // without altering vanilla's fixed research tables.
+    public interface IStageResearchProvider
+    {
+        bool IsResearchDone(SettlementTechStageLevel stage, string researchDefName);
+    }
+
     // Mirrors the order of Verse.TechLevel without referencing the engine; the
     // runtime adapter maps by name.
     public enum TechTier
@@ -60,7 +67,8 @@ namespace RealisticBases.Planning
     {
         private readonly HashSet<string> research;
 
-        internal SettlementTechStage(SettlementTechStageLevel level, IEnumerable<TechAdaptation> adaptations)
+        internal SettlementTechStage(SettlementTechStageLevel level, IEnumerable<TechAdaptation> adaptations,
+            IEnumerable<string> extraResearch = null)
         {
             Level = level;
             Ceiling = TechStageModel.CeilingOf(level);
@@ -70,8 +78,15 @@ namespace RealisticBases.Planning
             foreach (TechAdaptation adaptation in (adaptations ?? Enumerable.Empty<TechAdaptation>()).OrderBy(a => a.ResearchDefName, StringComparer.Ordinal))
                 if (!kept.Any(a => a.ResearchDefName == adaptation.ResearchDefName)) kept.Add(adaptation);
             Adaptations = new ReadOnlyCollection<TechAdaptation>(kept);
+            List<string> extra = (extraResearch ?? Enumerable.Empty<string>())
+                .Where(r => !string.IsNullOrEmpty(r) && !baseSet.Contains(r))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(r => r, StringComparer.Ordinal)
+                .ToList();
+            ExtraResearch = new ReadOnlyCollection<string>(extra);
             research = new HashSet<string>(baseSet, StringComparer.Ordinal);
             foreach (TechAdaptation adaptation in kept) research.Add(adaptation.ResearchDefName);
+            foreach (string r in extra) research.Add(r);
             Research = new ReadOnlyCollection<string>(research.OrderBy(r => r, StringComparer.Ordinal).ToList());
             Digest = ComputeDigest();
         }
@@ -82,7 +97,9 @@ namespace RealisticBases.Planning
         // Sorted (ordinal) cumulative research of the stage alone.
         public IReadOnlyList<string> BaseResearch { get; }
         public IReadOnlyList<TechAdaptation> Adaptations { get; }
-        // Sorted (ordinal) union of BaseResearch and adaptations.
+        // Sorted (ordinal) provider-supplied research beyond BaseResearch.
+        public IReadOnlyList<string> ExtraResearch { get; }
+        // Sorted (ordinal) union of BaseResearch, adaptations, and provider-supplied research.
         public IReadOnlyList<string> Research { get; }
         public string Digest { get; }
 
@@ -93,7 +110,19 @@ namespace RealisticBases.Planning
         {
             TechAdaptation adaptation = new TechAdaptation(researchDefName, reason);
             if (HasResearch(researchDefName)) return this;
-            return new SettlementTechStage(Level, Adaptations.Concat(new[] { adaptation }));
+            return new SettlementTechStage(Level, Adaptations.Concat(new[] { adaptation }), ExtraResearch);
+        }
+
+        // Returns this instance when every extra project is already present.
+        public SettlementTechStage WithExtraResearch(IEnumerable<string> researchDefNames)
+        {
+            if (researchDefNames == null) return this;
+            List<string> added = researchDefNames
+                .Where(r => !string.IsNullOrEmpty(r) && !research.Contains(r))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (added.Count == 0) return this;
+            return new SettlementTechStage(Level, Adaptations, ExtraResearch.Concat(added));
         }
 
         // One stage lower, keeping the settlement's adaptations. False at Neolithic.
@@ -125,6 +154,12 @@ namespace RealisticBases.Planning
                 hash = StableHash.Add(hash, a.ResearchDefName);
                 hash = StableHash.Add(hash, a.Reason);
             }
+            if (ExtraResearch.Count > 0)
+            {
+                hash = StableHash.Add(hash, "extra-research");
+                hash = StableHash.Add(hash, ExtraResearch.Count);
+                foreach (string r in ExtraResearch) hash = StableHash.Add(hash, r);
+            }
             return StableHash.Hex(hash);
         }
     }
@@ -142,6 +177,53 @@ namespace RealisticBases.Planning
         public const int SpacerBandMidWeight = 30;
         public const int SpacerBandLateWeight = 45;
         public const int SpacerBandSpacerWeight = 25;
+
+        private static readonly object researchProviderLock = new object();
+        private static readonly List<IStageResearchProvider> researchProviders = new List<IStageResearchProvider>();
+
+        public static void RegisterResearchProvider(IStageResearchProvider provider)
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            lock (researchProviderLock)
+            {
+                if (!researchProviders.Contains(provider)) researchProviders.Add(provider);
+            }
+        }
+
+        public static void UnregisterResearchProvider(IStageResearchProvider provider)
+        {
+            if (provider == null) return;
+            lock (researchProviderLock) researchProviders.Remove(provider);
+        }
+
+        // Applies registered (or explicitly supplied) research providers to produce an immutable stage
+        // whose Research set and Digest include every project allowed by a provider.
+        public static SettlementTechStage ApplyResearchProviders(SettlementTechStage stage,
+            IEnumerable<CatalogResearch> projects, IEnumerable<IStageResearchProvider> providers = null)
+        {
+            if (stage == null || projects == null) return stage;
+            List<IStageResearchProvider> active;
+            if (providers != null)
+                active = providers.Where(p => p != null).ToList();
+            else
+                lock (researchProviderLock) active = new List<IStageResearchProvider>(researchProviders);
+            if (active.Count == 0) return stage;
+
+            List<string> extra = new List<string>();
+            foreach (CatalogResearch project in projects)
+            {
+                if (project == null || stage.HasResearch(project.DefName)) continue;
+                for (int i = 0; i < active.Count; i++)
+                {
+                    if (active[i].IsResearchDone(stage.Level, project.DefName))
+                    {
+                        extra.Add(project.DefName);
+                        break;
+                    }
+                }
+            }
+            return extra.Count == 0 ? stage : stage.WithExtraResearch(extra);
+        }
 
         private static readonly string[] Neolithic = { "Pemmican", "TreeSowing", "PsychoidBrewing", "PassiveCooler", "RecurveBow" };
         private static readonly string[] Medieval = { "ComplexFurniture", "ComplexClothing", "Stonecutting", "Smithing", "LongBlades", "PlateArmor", "Greatbow", "CarpetMaking" };

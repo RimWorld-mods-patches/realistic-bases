@@ -81,6 +81,16 @@ namespace RealisticBases.Integration
                 worldState.GetOrCreate(settlement.ID, settlement.Faction).ordinaryWealthPercent = wealthPercent;
                 stageMode += "/debug-funded-wealth";
             }
+            float maintenanceFactor = Find.Storyteller?.difficulty?.maintenanceCostFactor ?? 1f;
+            if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor)
+            {
+                cachedCatalog = P4ARuntimeCatalog.Capture();
+                cachedMaintenanceFactor = maintenanceFactor;
+            }
+            TechCatalog catalog = cachedCatalog;
+            stage = TechStageModel.ApplyResearchProviders(stage, catalog.Research);
+            double dailyNutrition = SettlementNutritionModel.ResolveDailyNutrition(stage.Level, profile.DailyNutritionPerResident);
+
             OrdinarySettlementBudget populationBudget = wealthPercent == 0 ? null :
                 OrdinarySettlementPopulation.Create(profile, stage, climate, wealthPercent);
             P5StockSnapshot saleStock = populationBudget == null ? null : P5PhysicalSaleStock.AcquireForGeneration(settlement);
@@ -90,6 +100,7 @@ namespace RealisticBases.Integration
                 .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
             int retainedPerishable = retained.Where(t => t.TryGetComp<CompRottable>() != null)
                 .Sum(t => checked((int)(((long)t.stackCount + t.def.stackLimit - 1) / t.def.stackLimit)));
+
             // P5.4: keep the revisited layout unless its storage demand grew.
             P0SettlementState planned = populationBudget == null ? null : worldState.FindExisting(settlement.ID);
             LayoutRequirements requirements = LayoutRequirements.FromProfile(profile, climate, stage: stage,
@@ -100,18 +111,12 @@ namespace RealisticBases.Integration
                 salePerishableStacks: P5RevisitDemand.Stacks(saleStock?.StorageCells(P5StorageKind.Perishable) ?? 0,
                     planned?.plannedSalePerishableStacks ?? -1),
                 retainedStorageStacks: P5RevisitDemand.Stacks(retainedOrdinary, planned?.plannedRetainedStacks ?? -1),
-                retainedPerishableStacks: P5RevisitDemand.Stacks(retainedPerishable, planned?.plannedRetainedPerishableStacks ?? -1));
+                retainedPerishableStacks: P5RevisitDemand.Stacks(retainedPerishable, planned?.plannedRetainedPerishableStacks ?? -1),
+                dailyNutritionPerResident: dailyNutrition);
             DebugMortarBiasNext = null;
             int targetLayers = requestedWallLayers >= 1 && requestedWallLayers <= 3 ? requestedWallLayers :
                 P4BLayerPolicy.Select(seed, stage.Level, requirements.EquipmentValueLimit,
                     requirements.ImportValueLimit, requirements.Residents);
-            float maintenanceFactor = Find.Storyteller?.difficulty?.maintenanceCostFactor ?? 1f;
-            if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor)
-            {
-                cachedCatalog = P4ARuntimeCatalog.Capture();
-                cachedMaintenanceFactor = maintenanceFactor;
-            }
-            TechCatalog catalog = cachedCatalog;
             int plannerDegree = DebugPlannerDegreeNext ?? ProceduralLayoutInput.DefaultPlannerDegree;
             DebugPlannerDegreeNext = null;
             string capturePath = DebugPlannerInputCapturePathNext;

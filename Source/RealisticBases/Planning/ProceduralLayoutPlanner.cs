@@ -44,8 +44,9 @@ namespace RealisticBases.Planning
     {
         internal LayoutFixture(LayoutFixtureKind kind, string defName, IEnumerable<GridPoint> cells, IEnumerable<GridPoint> access,
             GridPoint facing, bool blocking, int watts, bool needsFuel, string roomId, GridPoint? exhaust = null,
-            SettlementRole? role = null, string stuff = null)
+            SettlementRole? role = null, string stuff = null, bool flipRotation = false)
         {
+            FlipRotation = flipRotation;
             Role = role;
             Stuff = stuff;
             Kind = kind;
@@ -74,6 +75,8 @@ namespace RealisticBases.Planning
         public SettlementRole? Role { get; }
         // Chosen stuff for stuffable defs (WoodLog or a stone block def), otherwise null.
         public string Stuff { get; }
+        // Benches whose interaction cell is behind them ((0,+Z) offset) are rotated 180 degrees at spawn.
+        public bool FlipRotation { get; }
 
         // Wall coolers only. Vanilla Building_Cooler cools Position + South.RotatedBy(rot)
         // and heats Position + North.RotatedBy(rot); Facing points into the cooled room.
@@ -86,7 +89,12 @@ namespace RealisticBases.Planning
         // (0,0,-1): North puts the work cell south. Beds point their head at the wall.
         // A cooler's rotation names its hot side, so it points away from the cooled room.
         // Shelves show their open front in their rotation, so they face the room.
-        public string Rotation
+        public string Rotation => FlipRotation ? Opposite(PlanRotation) : PlanRotation;
+
+        private static string Opposite(string r) => r == "North" ? "South" : r == "South" ? "North" : r == "East" ? "West" : "East";
+
+        // Rotation before the interaction-offset flip; seats compare against this.
+        public string PlanRotation
         {
             get
             {
@@ -2858,7 +2866,8 @@ namespace RealisticBases.Planning
                 string stuff = input.Catalog.TryGet(f.DefName, out def) ? input.Equipment.StuffFor(def) : null;
                 fixtures.Add(new LayoutFixture(f.Kind, f.DefName, f.Cells.Select(p => ToWorld(c.Door, c.Facing, c.DoorX, p)),
                     f.Access.Select(p => ToWorld(c.Door, c.Facing, c.DoorX, p)), DirToWorld(c.Facing, f.Facing), f.Blocking, f.Watts,
-                    f.NeedsFuel, room.Id, exhaust, f.Role, stuff));
+                    f.NeedsFuel, room.Id, exhaust, f.Role, stuff,
+                    flipRotation: def != null && def.HasInteractionCell && def.InteractionOffset.X == 0 && def.InteractionOffset.Z > 0));
             }
             HashSet<GridPoint> digSet = new HashSet<GridPoint>(c.Dig);
             List<GridPoint> naturalWalls = c.Bounds.Points().Where(p => grid.At(p) == LayoutCellClass.Rock && !digSet.Contains(p)).ToList();

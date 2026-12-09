@@ -689,7 +689,7 @@ namespace RealisticBases.Planning
             {
                 if (!input.Catalog.TryGet(bench.DefName, out CatalogDef def) || !def.SupportsSeatedWork ||
                     !def.HasInteractionCell || input.Equipment.Kit.DefFor(SettlementRole.Seat) == null) continue;
-                if (bench.Access.Count != 1 || seats.Count(s => s.Cells.Contains(bench.Access[0]) && s.Rotation == bench.Rotation) != 1)
+                if (bench.Access.Count != 1 || seats.Count(s => s.Cells.Contains(bench.Access[0]) && s.Rotation == bench.PlanRotation) != 1)
                     errors.Add("work_seat_missing_or_misoriented_" + room.Id);
             }
             foreach (LayoutFixture table in room.Fixtures.Where(f => f.Kind == LayoutFixtureKind.Table))

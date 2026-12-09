@@ -5,6 +5,52 @@ using System.Linq;
 
 namespace RealisticBases.Planning
 {
+    // Allows an addon to report the actual daily nutrition consumed per resident
+    // so startup food and crop acreage are budgeted from the active modpack's hunger rate.
+    public interface IResidentNutritionProvider
+    {
+        double? GetDailyNutritionPerResident(SettlementTechStageLevel stage, double defaultDailyNutrition);
+    }
+
+    public static class SettlementNutritionModel
+    {
+        private static readonly object providerLock = new object();
+        private static readonly List<IResidentNutritionProvider> providers = new List<IResidentNutritionProvider>();
+
+        public static void RegisterProvider(IResidentNutritionProvider provider)
+        {
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            lock (providerLock)
+            {
+                if (!providers.Contains(provider)) providers.Add(provider);
+            }
+        }
+
+        public static void UnregisterProvider(IResidentNutritionProvider provider)
+        {
+            if (provider == null) return;
+            lock (providerLock) providers.Remove(provider);
+        }
+
+        public static double ResolveDailyNutrition(SettlementTechStageLevel stage, double defaultDailyNutrition,
+            IEnumerable<IResidentNutritionProvider> explicitProviders = null)
+        {
+            List<IResidentNutritionProvider> active;
+            if (explicitProviders != null)
+                active = explicitProviders.Where(p => p != null).ToList();
+            else
+                lock (providerLock) active = new List<IResidentNutritionProvider>(providers);
+
+            for (int i = active.Count - 1; i >= 0; i--)
+            {
+                double? value = active[i].GetDailyNutritionPerResident(stage, defaultDailyNutrition);
+                if (value.HasValue && P5Readiness.Positive(value.Value))
+                    return value.Value;
+            }
+            return defaultDailyNutrition;
+        }
+    }
+
     // A finite food contract for an ordinary settlement that cannot fit its
     // whole natural field. Crop production is an estimate; initial inventory
     // covers the entire first-harvest horizon without crediting future output.

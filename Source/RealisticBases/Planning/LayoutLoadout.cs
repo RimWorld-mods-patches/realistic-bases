@@ -238,7 +238,38 @@ namespace RealisticBases.Planning
                 layout == null || layout.Power == null ? 0 : layout.Power.Generators, layout != null && layout.Court != null);
         }
 
-        public static SettlementLoadout Build(LayoutRequirements requirements, LayoutKit kit, TechCatalog catalog, ulong seed, int generators, bool mortarCrew)
+        private static readonly object downgradeLock = new object();
+        private static readonly List<Func<SettlementTechStageLevel, bool>> weaponDowngradePolicies =
+            new List<Func<SettlementTechStageLevel, bool>>();
+
+        public static void RegisterWeaponDowngradePolicy(Func<SettlementTechStageLevel, bool> policy)
+        {
+            if (policy == null) throw new ArgumentNullException(nameof(policy));
+            lock (downgradeLock)
+            {
+                if (!weaponDowngradePolicies.Contains(policy)) weaponDowngradePolicies.Add(policy);
+            }
+        }
+
+        public static void UnregisterWeaponDowngradePolicy(Func<SettlementTechStageLevel, bool> policy)
+        {
+            if (policy == null) return;
+            lock (downgradeLock) weaponDowngradePolicies.Remove(policy);
+        }
+
+        private static bool ShouldAllowWeaponDowngrade(SettlementTechStageLevel stage, bool? explicitFlag)
+        {
+            if (explicitFlag.HasValue) return explicitFlag.Value;
+            lock (downgradeLock)
+            {
+                for (int i = weaponDowngradePolicies.Count - 1; i >= 0; i--)
+                    if (weaponDowngradePolicies[i](stage)) return true;
+            }
+            return false;
+        }
+
+        public static SettlementLoadout Build(LayoutRequirements requirements, LayoutKit kit, TechCatalog catalog,
+            ulong seed, int generators, bool mortarCrew, bool? allowWeaponDowngrade = null)
         {
             if (requirements == null) throw new ArgumentNullException(nameof(requirements));
             if (kit == null) throw new ArgumentNullException(nameof(kit));
@@ -297,9 +328,54 @@ namespace RealisticBases.Planning
                 }
             }
             if (result.EquipmentValue > limit) { keepUtility = false; degradations.Add("utility_dropped"); result = assemble(); }
+            if (result.EquipmentValue > limit && ShouldAllowWeaponDowngrade(stage.Level, allowWeaponDowngrade))
+            {
+                List<ResidentPlan> downgraded = plans.Select(p => new ResidentPlan
+                {
+                    Index = p.Index, Role = p.Role, Elite = p.Elite, Weapon = p.Weapon, Apparel = p.Apparel, Utility = p.Utility
+                }).ToList();
+                bool changed = false;
+                while (true)
+                {
+                    SettlementLoadout trial = new SettlementLoadout(stage,
+                        downgraded.Select(p => p.Realize(catalog, qualityShift, keepUtility)),
+                        Enumerable.Empty<LoadoutItem>(), medicine, components, limit, degradations, diagnostics, null);
+                    if (trial.EquipmentValue <= limit)
+                    {
+                        if (changed) degradations.Add("weapons_downgraded");
+                        result = new SettlementLoadout(stage, trial.Residents, trial.Armoury, trial.Medicine, trial.Components,
+                            limit, degradations, diagnostics, null);
+                        break;
+                    }
+                    int bestIdx = -1;
+                    PlannedItem bestReplacement = null;
+                    int bestSaving = 0;
+                    for (int i = 0; i < downgraded.Count; i++)
+                    {
+                        ResidentPlan p = downgraded[i];
+                        if (p.Weapon == null) continue;
+                        int currentValue = p.Weapon.Realize(catalog, qualityShift).Value;
+                        PlannedItem cheaper = builder.CheaperWeapon(p.Index, p.Role, p.Elite, p.Weapon.DefName, qualityShift, currentValue);
+                        if (cheaper == null) continue;
+                        int saving = currentValue - cheaper.Realize(catalog, qualityShift).Value;
+                        if (saving > bestSaving)
+                        {
+                            bestSaving = saving;
+                            bestIdx = i;
+                            bestReplacement = cheaper;
+                        }
+                    }
+                    if (bestIdx < 0) break;
+                    downgraded[bestIdx].Weapon = bestReplacement;
+                    changed = true;
+                }
+            }
             if (result.EquipmentValue > limit)
+            {
+                diagnostics.Add("budget_value=" + result.EquipmentValue + "_limit=" + limit + "_top=" + string.Join(",", result.AllItems.GroupBy(i => i.DefName).Select(g => new { g.Key, V = g.Sum(i => i.Value) }).OrderByDescending(x => x.V).Take(8).Select(x => x.Key + ":" + x.V)));
                 result = new SettlementLoadout(stage, result.Residents, result.Armoury, result.Medicine, result.Components, limit, degradations,
                     diagnostics, EquipmentBudgetExceeded);
+            }
             return result;
         }
 
@@ -431,6 +507,30 @@ namespace RealisticBases.Planning
                 return null;
             }
 
+            // Next cheaper legal weapon within this resident's role class (ranged stays ranged, melee stays melee).
+            public PlannedItem CheaperWeapon(int index, LoadoutRole role, bool elite, string currentDefName, int qualityShift, int currentValue)
+            {
+                PlannedItem best = null;
+                int bestValue = -1;
+                IEnumerable<LoadoutRole> tables = role == LoadoutRole.MeleeReserve
+                    ? new[] { LoadoutRole.MeleeReserve }
+                    : new[] { role, LoadoutRole.RangedLine }.Distinct();
+                foreach (LoadoutRole table in tables)
+                    foreach (RoleOption option in WeaponOptions(table))
+                    {
+                        if (option.DefName == currentDefName || !option.AcceptableAt(Level) || !Legal(option.DefName)) continue;
+                        if (role != LoadoutRole.MeleeReserve && IsMelee(option.DefName)) continue;
+                        PlannedItem candidate = Item(option.DefName, index, 0, elite);
+                        int value = candidate.Realize(catalog, qualityShift).Value;
+                        if (value < currentValue && value > bestValue)
+                        {
+                            bestValue = value;
+                            best = candidate;
+                        }
+                    }
+                return best;
+            }
+
             // Wish list best first (armour, then shells, then base clothes); an item that shares a
             // layer and a body part with an earlier one is skipped.
             public List<PlannedItem> Apparel(int index, LoadoutRole role, bool elite)
@@ -466,6 +566,16 @@ namespace RealisticBases.Planning
                     if (worn.Any(w => Conflicts(w, def))) continue;
                     worn.Add(def);
                     result.Add(Item(wish, index, slot++, elite));
+                }
+                // When a cold climate leaves no shell layer worn from the default wish list,
+                // fall back to the cheapest legal torso shell available in the catalog.
+                if (Cold && !worn.Any(w => w.ApparelLayers.Contains("Shell")))
+                {
+                    CatalogDef shell = catalog.LegalDefs(stage)
+                        .Where(d => d.ApparelLayers.Contains("Shell") && d.ApparelTags.Count > 0 && d.ApparelBodyParts.Contains("Torso") &&
+                            !worn.Any(w => Conflicts(w, d)))
+                        .OrderBy(d => d.MarketValue).ThenBy(d => d.DefName, StringComparer.Ordinal).FirstOrDefault();
+                    if (shell != null) result.Add(Item(shell.DefName, index, slot++, elite));
                 }
                 return result;
             }
