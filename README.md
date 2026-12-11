@@ -110,6 +110,19 @@ the `main-latest` pre-release; a `v<version>` tag matching `<modVersion>` publis
   [P3](docs/p3-findings.md), [P4](docs/p4-findings.md), [P4D](docs/p4d-findings.md),
   [P5](docs/p5-findings.md)
 
+## Public API
+
+Other mods integrate only through the public types of the `RealisticBases.Api` namespace
+([`Source/RealisticBases/Api/`](Source/RealisticBases/Api/)):
+
+- `RealisticBasesApi.Register…`/`Unregister…` for sizing, defense, ammunition, research, nutrition and
+  weapon-downgrade providers, and post-spawn hooks. The interfaces, their `Priority` ordering, and the
+  context and result types they use are part of the API.
+- `DefensePoolDef`: XML turret and mortar pools by tech level and faction.
+
+Public types outside that namespace are internal to the mod and can change in any release. A breaking API
+change bumps the minor version below 1.0 and the major version from 1.0 on.
+
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). Forks, addons that depend on the mod and

@@ -165,6 +165,8 @@ namespace RealisticBases.Persistence
 
         public P0SettlementState FindExisting(int settlementId) => settlements.FirstOrDefault(s => s.settlementId == settlementId);
 
+        internal IReadOnlyList<P0SettlementState> Settlements => settlements;
+
         public P0SettlementState GetOrCreate(int settlementId, Faction faction)
         {
             P0SettlementState state = FindExisting(settlementId);
