@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HarmonyLib;
 using System.Linq;
 using RimWorld.Planet;
 using Verse;
@@ -9,8 +10,21 @@ namespace LiveTests;
 // comparisons.
 public static partial class Actions
 {
+    /// <summary>
+    /// Settlement maps the game keeps although no colonist is on them; it removes such a map on the next tick otherwise.
+    /// Not saved: a kept map is the running game's only.
+    /// </summary>
+    internal static readonly HashSet<int> KeptMaps = new();
+
+    private static void KeepMap(MapParent __instance, ref bool __result)
+    {
+        if (__result && __instance.HasMap && KeptMaps.Contains(__instance.Map.uniqueID)) __result = false;
+    }
+
     static partial void RegisterCasePack()
     {
+        new Harmony("livetests.realisticbases").Patch(AccessTools.Method(typeof(Settlement), nameof(Settlement.ShouldRemoveMapNow)),
+            postfix: new HarmonyMethod(typeof(Actions), nameof(KeepMap)));
         StateGroups["rb_settlements"] = _ => Find.Maps
             .Where(MapStateActive)
             .OrderBy(m => m.uniqueID)

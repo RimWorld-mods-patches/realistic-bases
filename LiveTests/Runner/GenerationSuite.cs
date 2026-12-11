@@ -28,6 +28,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         .. Stages.Select(s => new CaseResult(s.Id, $"A {s.Stage} settlement plans at its stage, with no weapon above {s.MaxWeaponTech}")),
         new("RBG06", "A visited settlement keeps its residents and things across a save and load, and its garrison reloads"),
         new("RBG07", "A settlement left and reopened gets back its archived residents and assets, after its faction built another"),
+        new("RBG08", "A raid at a visited settlement raises the garrison's alarm and assigns its duties"),
     ];
 
     /// <summary>
@@ -52,6 +53,42 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
             await Step(id, () => GenerateAtStage(stage, maxWeaponTech));
         await Step("RBG06", SaveLoad);
         await Step("RBG07", LeaveAndReopen);
+        await Step("RBG08", Raid);
+    }
+
+    /// <summary>
+    /// Raiders of a faction hostile to the settlement arrive at the edge nearest it. The map is kept with no colonist on
+    /// it: a visiting colonist is itself a threat, and the garrison fires at it first. The garrison leaves standby
+    /// (ALARM) and assigns duties under threat.
+    /// </summary>
+    private async Task<JsonNode> Raid()
+    {
+        await game.InvokeAsync("pause", ct);
+        var (generated, _) = await Generate("flat", "Flat", keep: true);
+        var map = (int)generated["map"]!;
+        var raid = await game.RequestAsync("rb raid", "rb_raided", new JsonObject { ["map"] = map, ["points"] = 300 }, ct);
+        await game.InvokeAsync("resume", ct);
+        try
+        {
+            await Until(() => Task.FromResult(FindLogEvent("ALARM", map) != null), 180,
+                $"The garrison of map {map} raised no ALARM within 180 seconds of the raid");
+            await Until(() => Task.FromResult(FindLogEvent("DUTIES", map)?.GetValueOrDefault("threat") == "True"), 30,
+                $"The garrison of map {map} assigned no duties under threat");
+        }
+        finally
+        {
+            await game.InvokeAsync("pause", ct);
+        }
+        var duties = LogEvent("DUTIES", map);
+        var threat = LogEvents("THREAT_STATE").Select(e => e.Facts).Where(f => f.GetValueOrDefault("map") == map.ToString())
+            .Select(f => $"{f.GetValueOrDefault("from")}->{f.GetValueOrDefault("to")} ({f.GetValueOrDefault("trigger")})").ToList();
+        return new JsonObject
+        {
+            ["map"] = map, ["raid"] = raid.DeepClone(),
+            ["threat_states"] = new JsonArray(threat.Select(t => (JsonNode)t).ToArray()),
+            ["duties"] = new JsonObject(duties.Where(p => p.Key is "state" or "sector" or "threat" or "breached" or "assignments")
+                .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
+        };
     }
 
     /// <summary>
@@ -167,9 +204,9 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     }
 
     private async Task<(JsonObject Result, Dictionary<string, string> Plan)> Generate(string terrain, string hilliness,
-        string? stage = null, bool visit = false)
+        string? stage = null, bool visit = false, bool keep = false)
     {
-        var request = new JsonObject { ["terrain"] = terrain, ["visit"] = visit };
+        var request = new JsonObject { ["terrain"] = terrain, ["visit"] = visit, ["keep"] = keep };
         if (stage != null) request["stage"] = stage;
         var result = await game.RequestAsync("rb generate", "rb_generated", request, ct, GenerationSeconds);
         var map = (int?)result["map"];
