@@ -112,7 +112,7 @@ the `main-latest` pre-release; a `v<version>` tag matching `<modVersion>` publis
 
 ## Public API
 
-Other mods integrate through the `RealisticBases.Api` namespace only
+Other mods integrate only through the public types of the `RealisticBases.Api` namespace
 ([`Source/RealisticBases/Api/`](Source/RealisticBases/Api/)):
 
 - `RealisticBasesApi.Register…`/`Unregister…` for sizing, defense, ammunition, research, nutrition and
@@ -120,7 +120,7 @@ Other mods integrate through the `RealisticBases.Api` namespace only
   context and result types they use are part of the API.
 - `DefensePoolDef`: XML turret and mortar pools by tech level and faction.
 
-Other public types in the assembly are internal to the mod and can change in any release. A breaking API
+Public types outside that namespace are internal to the mod and can change in any release. A breaking API
 change bumps the minor version below 1.0 and the major version from 1.0 on.
 
 ## License
