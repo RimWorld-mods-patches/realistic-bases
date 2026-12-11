@@ -120,8 +120,8 @@ Other mods integrate through the `RealisticBases.Api` namespace only
   context and result types they use are part of the API.
 - `DefensePoolDef`: XML turret and mortar pools by tech level and faction.
 
-Other public types in the assembly are internal to the mod and can change in any release. Breaking API
-changes bump the version as described in the `version-bump` skill: MINOR below 1.0, MAJOR from 1.0 on.
+Other public types in the assembly are internal to the mod and can change in any release. A breaking API
+change bumps the minor version below 1.0 and the major version from 1.0 on.
 
 ## License
 
