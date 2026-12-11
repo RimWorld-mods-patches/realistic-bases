@@ -21,7 +21,7 @@ namespace RealisticBases.Integration
         private static readonly HashSet<string> RawStuff = new HashSet<string>(StringComparer.Ordinal)
         { "Woody", "Leathery", "Fabric", "Metallic" };
 
-        public static TechCatalog Capture(ulong seed = 0)
+        public static TechCatalog Capture()
         {
             List<ThingDef> things = DefDatabase<ThingDef>.AllDefsListForReading.OrderBy(d => d.defName, StringComparer.Ordinal).ToList();
             List<RecipeDef> recipes = DefDatabase<RecipeDef>.AllDefsListForReading.ToList();
@@ -46,6 +46,7 @@ namespace RealisticBases.Integration
             }
 
             HashSet<string> referencedItems = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> providerAmmoItems = new HashSet<string>(StringComparer.Ordinal);
             Dictionary<string, TurretAmmoFacts> turretAmmoByDef = new Dictionary<string, TurretAmmoFacts>(StringComparer.Ordinal);
             Dictionary<string, WeaponAmmoFacts> weaponAmmoByDef = new Dictionary<string, WeaponAmmoFacts>(StringComparer.Ordinal);
             foreach (ThingDef thing in things)
@@ -58,23 +59,23 @@ namespace RealisticBases.Integration
                             foreach (string f in Names(Member(Member(comp, "fuelFilter"), "thingDefs"))) referencedItems.Add(f);
                     if (thing.building?.IsTurret == true)
                     {
-                        TurretAmmoFacts facts = RealisticBasesApi.ResolveTurretAmmo(thing, thing.building.turretGunDef, thing.techLevel, seed);
+                        TurretAmmoFacts facts = RealisticBasesApi.ResolveTurretAmmo(thing, thing.building.turretGunDef, thing.techLevel);
                         if (facts != null)
                         {
                             turretAmmoByDef[thing.defName] = facts;
-                            if (facts.AmmoDef != null) referencedItems.Add(facts.AmmoDef.defName);
+                            if (facts.AmmoDef != null) providerAmmoItems.Add(facts.AmmoDef.defName);
                             foreach (ThingDef shell in facts.MortarShells)
-                                if (shell != null) referencedItems.Add(shell.defName);
+                                if (shell != null) providerAmmoItems.Add(shell.defName);
                         }
                     }
                 }
                 else if (thing.IsWeapon)
                 {
-                    WeaponAmmoFacts wFacts = RealisticBasesApi.ResolveWeaponAmmo(thing, thing.techLevel, seed);
+                    WeaponAmmoFacts wFacts = RealisticBasesApi.ResolveWeaponAmmo(thing, thing.techLevel);
                     if (wFacts?.AmmoDef != null)
                     {
                         weaponAmmoByDef[thing.defName] = wFacts;
-                        referencedItems.Add(wFacts.AmmoDef.defName);
+                        providerAmmoItems.Add(wFacts.AmmoDef.defName);
                     }
                 }
             }
@@ -83,7 +84,7 @@ namespace RealisticBases.Integration
             foreach (ThingDef thing in things)
             {
                 CatalogCategory category;
-                if (!Select(thing, referencedItems, out category)) continue;
+                if (!Select(thing, referencedItems, providerAmmoItems, out category)) continue;
                 object recipeMaker = Member(thing, "recipeMaker");
                 AddAll(producers, thing.defName, Names(Member(recipeMaker, "recipeUsers")));
                 IEnumerable<string> stuffProvides = Names(Member(Member(thing, "stuffProps"), "categories"));
@@ -197,7 +198,7 @@ namespace RealisticBases.Integration
             return new TechCatalog("runtime:" + VersionControl.CurrentVersionStringWithRev, defs, projects);
         }
 
-        private static bool Select(ThingDef thing, ISet<string> referencedItems, out CatalogCategory category)
+        private static bool Select(ThingDef thing, ISet<string> referencedItems, ISet<string> providerAmmoItems, out CatalogCategory category)
         {
             category = CatalogCategory.Item;
             string kind = Member(thing, "category")?.ToString();
@@ -205,6 +206,7 @@ namespace RealisticBases.Integration
             if (kind != "Item") return false;
             if (Member(thing, "apparel") != null) { category = CatalogCategory.Apparel; return true; }
             if (Member(thing, "stuffProps") != null || Stock.Contains(thing.defName) ||
+                providerAmmoItems.Contains(thing.defName) ||
                 (referencedItems.Contains(thing.defName) && thing.modContentPack?.IsOfficialMod != true) ||
                 thing.defName.StartsWith("Shell_", StringComparison.Ordinal) ||
                 Names(Member(thing, "thingCategories")).Contains("StoneChunks")) return true;
@@ -254,7 +256,17 @@ namespace RealisticBases.Integration
 
         private static bool CompsAreVanilla(ThingDef def)
         {
-            if (def?.comps == null) return true;
+            if (def == null) return true;
+            if (def.thingClass != null && !IsVanillaType(def.thingClass)) return false;
+            if (def.Verbs != null)
+            {
+                for (int i = 0; i < def.Verbs.Count; i++)
+                {
+                    VerbProperties vp = def.Verbs[i];
+                    if (vp?.verbClass != null && !IsVanillaType(vp.verbClass)) return false;
+                }
+            }
+            if (def.comps == null) return true;
             for (int i = 0; i < def.comps.Count; i++)
             {
                 CompProperties cp = def.comps[i];
@@ -265,13 +277,8 @@ namespace RealisticBases.Integration
             return true;
         }
 
-        private static bool IsVanillaType(Type type)
-        {
-            string ns = type?.Namespace;
-            if (string.IsNullOrEmpty(ns)) return false;
-            return ns == "RimWorld" || ns.StartsWith("RimWorld.", StringComparison.Ordinal) ||
-                   ns == "Verse" || ns.StartsWith("Verse.", StringComparison.Ordinal);
-        }
+        private static bool IsVanillaType(Type type) =>
+            type != null && type.Assembly == typeof(ThingDef).Assembly;
 
         private static int Int(object value, int fallback = 0) => value == null ? fallback : Convert.ToInt32(value);
         private static double Number(object value) => value == null ? 0 : Convert.ToDouble(value);

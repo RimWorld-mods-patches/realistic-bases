@@ -386,7 +386,7 @@ namespace RealisticBases.Planning
             ulong roomSeed = LayoutSeed.Sub(seed, "rooms");
             List<string> notes = new List<string>();
             SettlementTechStage stage = requirements.Stage;
-            LayoutKit kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage), customMortarDefName: customMortarDefName);
+            LayoutKit kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage, seed: seed), customMortarDefName: customMortarDefName);
             LayoutDemandSet demand = LayoutDemandModel.Derive(requirements, kit, roomSeed);
             string generatorChoice = null;
             bool adapted = false;
@@ -398,7 +398,7 @@ namespace RealisticBases.Planning
                 if ((long)resources.LocalWoodYield * WoodScarcityDenominator < need * WoodScarcityNumerator)
                 {
                     stage = stage.WithAdaptation(StonecuttingResearch, "wood " + resources.LocalWoodYield + "/" + need);
-                    kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage), customMortarDefName: customMortarDefName);
+                    kit = new LayoutKit(requirements, catalog, RoleResolver.Resolve(catalog, stage, seed: seed), customMortarDefName: customMortarDefName);
                     demand = LayoutDemandModel.Derive(requirements, kit, roomSeed);
                     adapted = true;
                     notes.Add("adaptation:" + StonecuttingResearch + ":wood " + resources.LocalWoodYield + "/" + need);

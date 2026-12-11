@@ -5,6 +5,7 @@ using System.Linq;
 using RimWorld;
 using RimWorld.Planet;
 using Verse;
+using Verse.AI;
 
 namespace RealisticBases.Api
 {
@@ -107,22 +108,20 @@ namespace RealisticBases.Api
         ThingDef GetMortarDef(SettlementDefenseContext context);
     }
 
-    // Context passed to ISettlementAmmoProvider.GetTurretAmmo during planning/catalog capture.
-    // Providers must be deterministic from Seed and must not read Rand or the system clock.
+    // Context passed to ISettlementAmmoProvider.GetTurretAmmo during catalog capture.
+    // Ammo facts are per-def and must be deterministic without depending on Rand or the clock.
     public sealed class TurretAmmoContext
     {
-        public TurretAmmoContext(ThingDef turretDef, ThingDef gunDef, TechLevel techLevel, ulong seed)
+        public TurretAmmoContext(ThingDef turretDef, ThingDef gunDef, TechLevel techLevel)
         {
             TurretDef = turretDef;
             GunDef = gunDef;
             TechLevel = techLevel;
-            Seed = seed;
         }
 
         public ThingDef TurretDef { get; }
         public ThingDef GunDef { get; }
         public TechLevel TechLevel { get; }
-        public ulong Seed { get; }
     }
 
     // Ammo facts written into the planner catalog so existing legality, budget and reserve checks apply unchanged.
@@ -147,19 +146,18 @@ namespace RealisticBases.Api
         public IReadOnlyList<ThingDef> MortarShells { get; }
     }
 
-    // Context passed to ISettlementAmmoProvider.GetWeaponAmmo during planning/catalog capture.
+    // Context passed to ISettlementAmmoProvider.GetWeaponAmmo during catalog capture.
+    // Ammo facts are per-def and must be deterministic without depending on Rand or the clock.
     public sealed class WeaponAmmoContext
     {
-        public WeaponAmmoContext(ThingDef weaponDef, TechLevel techLevel, ulong seed)
+        public WeaponAmmoContext(ThingDef weaponDef, TechLevel techLevel)
         {
             WeaponDef = weaponDef;
             TechLevel = techLevel;
-            Seed = seed;
         }
 
         public ThingDef WeaponDef { get; }
         public TechLevel TechLevel { get; }
-        public ulong Seed { get; }
     }
 
     // Per-weapon ammo funded through the resident loadout like other gear.
@@ -175,15 +173,19 @@ namespace RealisticBases.Api
         public int Rounds { get; }
     }
 
-    // Supplies turret/mortar/weapon ammo facts at planning time and loads planned rounds into
-    // spawned turrets. Return null from GetTurretAmmo/GetWeaponAmmo to pass to the next provider.
-    // When a turret has CompProperties_Refuelable and a provider also answers, the provider wins.
+    // Supplies turret/mortar/weapon ammo facts at planning time, loads planned rounds into
+    // spawned turrets, and optionally provides ongoing reload checks/jobs for garrison support.
+    // Return null from GetTurretAmmo/GetWeaponAmmo/NeedsReload/TryGiveReloadJob to pass to the
+    // next provider (or built-in CompRefuelable handling). Returning true or false from
+    // NeedsReload claims the turret over lower-priority providers and CompRefuelable.
     public interface ISettlementAmmoProvider
     {
         int Priority { get; }
         TurretAmmoFacts GetTurretAmmo(TurretAmmoContext context);
         WeaponAmmoFacts GetWeaponAmmo(WeaponAmmoContext context);
         bool TryLoad(Thing turret, ThingDef ammoDef, int rounds);
+        bool? NeedsReload(Thing turret);
+        Job TryGiveReloadJob(Pawn pawn, Thing turret);
     }
 
     // Context passed to ISettlementPostSpawnHook after plan audits complete.
@@ -275,8 +277,8 @@ namespace RealisticBases.Api
 
     public static partial class RealisticBasesApi
     {
-        private const int MinResidents = 1;
-        private const int MaxResidents = 24;
+        private const int MinResidents = Planning.OrdinarySettlementPopulation.Minimum;
+        private const int MaxResidents = Planning.OrdinarySettlementPopulation.Maximum;
         private const int MaxDefenseAllowancePercent = 300;
         private const int MaxWeaponAmmoRounds = 1000;
         private const int MaxTurretMagazineSize = 10000;
@@ -446,14 +448,14 @@ namespace RealisticBases.Api
             return null;
         }
 
-        internal static TurretAmmoFacts ResolveTurretAmmo(ThingDef turretDef, ThingDef gunDef, TechLevel techLevel, ulong seed)
+        internal static TurretAmmoFacts ResolveTurretAmmo(ThingDef turretDef, ThingDef gunDef, TechLevel techLevel)
         {
             if (turretDef == null) return null;
             ISettlementAmmoProvider[] active;
             lock (RuntimeLock) active = AmmoProviders.ToArray();
             if (active.Length == 0) return null;
 
-            TurretAmmoContext context = new TurretAmmoContext(turretDef, gunDef, techLevel, seed);
+            TurretAmmoContext context = new TurretAmmoContext(turretDef, gunDef, techLevel);
             bool isMortar = turretDef.building?.IsMortar == true;
             for (int i = 0; i < active.Length; i++)
             {
@@ -502,14 +504,14 @@ namespace RealisticBases.Api
             return null;
         }
 
-        internal static WeaponAmmoFacts ResolveWeaponAmmo(ThingDef weaponDef, TechLevel techLevel, ulong seed)
+        internal static WeaponAmmoFacts ResolveWeaponAmmo(ThingDef weaponDef, TechLevel techLevel)
         {
             if (weaponDef == null) return null;
             ISettlementAmmoProvider[] active;
             lock (RuntimeLock) active = AmmoProviders.ToArray();
             if (active.Length == 0) return null;
 
-            WeaponAmmoContext context = new WeaponAmmoContext(weaponDef, techLevel, seed);
+            WeaponAmmoContext context = new WeaponAmmoContext(weaponDef, techLevel);
             for (int i = 0; i < active.Length; i++)
             {
                 WeaponAmmoFacts raw = active[i].GetWeaponAmmo(context);
@@ -541,6 +543,32 @@ namespace RealisticBases.Api
                 if (active[i].TryLoad(turret, ammoDef, rounds)) return true;
             }
             return false;
+        }
+
+        internal static bool? ResolveTurretNeedsReload(Thing turret)
+        {
+            if (turret == null) return null;
+            ISettlementAmmoProvider[] active;
+            lock (RuntimeLock) active = AmmoProviders.ToArray();
+            for (int i = 0; i < active.Length; i++)
+            {
+                bool? needs = active[i].NeedsReload(turret);
+                if (needs.HasValue) return needs.Value;
+            }
+            return null;
+        }
+
+        internal static Job TryGiveTurretReloadJob(Pawn pawn, Thing turret)
+        {
+            if (pawn == null || turret == null) return null;
+            ISettlementAmmoProvider[] active;
+            lock (RuntimeLock) active = AmmoProviders.ToArray();
+            for (int i = 0; i < active.Length; i++)
+            {
+                Job job = active[i].TryGiveReloadJob(pawn, turret);
+                if (job != null) return job;
+            }
+            return null;
         }
 
         internal static void NotifyPostSpawn(Map map, Settlement settlement, TechLevel techLevel, bool usedProceduralLayout, ulong seed)

@@ -74,12 +74,14 @@ namespace RealisticBases.Integration
             LayoutLocalResources resources = CaptureResources(map);
             LayoutClimate climate = CaptureClimate(map, profile.CropDef);
             int wealthPercent = worldState.GetOrCreateOrdinaryWealthPercent(settlement, seed);
+            bool debugWealthOverride = false;
             if (DebugWealthNext.HasValue)
             {
                 if (!RealisticBases.Diagnostics.P4DQuestDebugActions.Disposable)
                     throw new InvalidOperationException("P4E wealth override requires disposable profile");
                 wealthPercent = DebugWealthNext.Value;
                 DebugWealthNext = null;
+                debugWealthOverride = true;
                 worldState.GetOrCreate(settlement.ID, settlement.Faction).ordinaryWealthPercent = wealthPercent;
                 stageMode += "/debug-funded-wealth";
             }
@@ -87,7 +89,7 @@ namespace RealisticBases.Integration
             int ammoGen = RealisticBasesApi.AmmoProviderGeneration;
             if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor || cachedAmmoGeneration != ammoGen)
             {
-                cachedCatalog = P4ARuntimeCatalog.Capture(seed);
+                cachedCatalog = P4ARuntimeCatalog.Capture();
                 cachedMaintenanceFactor = maintenanceFactor;
                 cachedAmmoGeneration = ammoGen;
             }
@@ -97,13 +99,16 @@ namespace RealisticBases.Integration
 
             OrdinarySettlementBudget populationBudget = wealthPercent == 0 ? null :
                 OrdinarySettlementPopulation.Create(profile, stage, climate, wealthPercent);
-            if (populationBudget != null)
+            if (populationBudget != null && !debugWealthOverride)
             {
-                float threatPoints = Find.AnyPlayerHomeMap != null ? StorytellerUtility.DefaultThreatPointsNow(Find.AnyPlayerHomeMap) : 0f;
-                SettlementSizingContext sizingCtx = new SettlementSizingContext(settlement, settlement.Faction.def.techLevel,
-                    populationBudget.Residents, populationBudget.EquipmentValue, populationBudget.DefenseAllowancePercent,
-                    threatPoints, seed);
-                SettlementSizingOverride sizing = RealisticBasesApi.ResolveSizing(sizingCtx);
+                SettlementSizingOverride sizing = worldState.GetOrCreateSizing(settlement, () =>
+                {
+                    float threatPoints = Find.AnyPlayerHomeMap != null ? StorytellerUtility.DefaultThreatPointsNow(Find.AnyPlayerHomeMap) : 0f;
+                    SettlementSizingContext sizingCtx = new SettlementSizingContext(settlement, settlement.Faction.def.techLevel,
+                        populationBudget.Residents, populationBudget.EquipmentValue, populationBudget.DefenseAllowancePercent,
+                        threatPoints, seed);
+                    return RealisticBasesApi.ResolveSizing(sizingCtx);
+                });
                 if (sizing != null)
                     populationBudget = populationBudget.WithSizingOverride(sizing.Residents, sizing.EquipmentBudget, sizing.DefenseAllowancePercent);
             }

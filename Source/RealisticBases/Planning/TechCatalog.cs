@@ -262,7 +262,24 @@ namespace RealisticBases.Planning
             hash = StableHash.Add(hash, SupportsQuality ? 1 : 0);
             foreach (double value in new[] { MinimumRange, MaximumRange, FuelCapacity, FuelMultiplier,
                 InitialFuelPercent, FuelPerShot, ExplosionRadius, CombatPower }) hash = AddScaled(hash, value);
-            return StableHash.Add(hash, FuelFactorByDifficulty ? 1 : 0);
+            hash = StableHash.Add(hash, FuelFactorByDifficulty ? 1 : 0);
+            if (TurretSupply != TurretSupplyKind.Refuelable)
+            {
+                hash = StableHash.Add(hash, "turretSupply");
+                hash = StableHash.Add(hash, (int)TurretSupply);
+            }
+            if (MortarShells.Count > 0)
+            {
+                hash = StableHash.Add(hash, "mortarShells");
+                hash = AddList(hash, MortarShells);
+            }
+            if (!string.IsNullOrEmpty(WeaponAmmoDefName) || WeaponAmmoRounds > 0)
+            {
+                hash = StableHash.Add(hash, "weaponAmmo");
+                hash = StableHash.Add(hash, WeaponAmmoDefName);
+                hash = StableHash.Add(hash, WeaponAmmoRounds);
+            }
+            return hash;
         }
 
         internal static ulong AddList(ulong hash, IReadOnlyList<string> values)

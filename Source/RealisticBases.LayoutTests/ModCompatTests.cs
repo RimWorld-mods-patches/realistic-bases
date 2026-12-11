@@ -296,5 +296,71 @@ internal static partial class Program
             customTurretPool: new[] { "Turret_MiniTurret" }, customMortarDefName: "Turret_Mortar81mm");
         True(vanillaInput.Digest == defaultNullInput.Digest, "omitted defense overrides keep identical vanilla digest");
         True(vanillaInput.Digest != customInput.Digest, "defense overrides enter input digest");
+
+        // CatalogDef digest reflects TurretSupply, MortarShells, WeaponAmmoDefName and WeaponAmmoRounds.
+        CatalogDef baseTurret = new CatalogDef("Turret_DigestTest", CatalogCategory.Building, TechTier.Industrial,
+            new[] { "GunTurrets" }, 1, 1, new[] { "Metallic" }, 100, null, null, null, null, null, null,
+            basePowerConsumption: 80, passability: CatalogPassability.PassThroughOnly, marketValue: 300,
+            thingClass: "Building_TurretGun", designationCategory: "Security",
+            turretGunDefName: "Gun_DigestTest", minimumRange: 0, maximumRange: 28,
+            turretSupply: TurretSupplyKind.Refuelable);
+        CatalogDef providerTurret = new CatalogDef("Turret_DigestTest", CatalogCategory.Building, TechTier.Industrial,
+            new[] { "GunTurrets" }, 1, 1, new[] { "Metallic" }, 100, null, null, null, null, null, null,
+            basePowerConsumption: 80, passability: CatalogPassability.PassThroughOnly, marketValue: 300,
+            thingClass: "Building_TurretGun", designationCategory: "Security",
+            turretGunDefName: "Gun_DigestTest", minimumRange: 0, maximumRange: 28,
+            turretSupply: TurretSupplyKind.ProviderSupplied);
+        CatalogDef shellTurret = new CatalogDef("Turret_DigestTest", CatalogCategory.Building, TechTier.Industrial,
+            new[] { "GunTurrets" }, 1, 1, new[] { "Metallic" }, 100, null, null, null, null, null, null,
+            basePowerConsumption: 80, passability: CatalogPassability.PassThroughOnly, marketValue: 300,
+            thingClass: "Building_TurretGun", designationCategory: "Security",
+            turretGunDefName: "Gun_DigestTest", minimumRange: 0, maximumRange: 28,
+            turretSupply: TurretSupplyKind.Refuelable, mortarShells: new[] { "Shell_81mm_HE" });
+        CatalogDef baseGun = new CatalogDef("Gun_DigestTest", CatalogCategory.Weapon, TechTier.Industrial, marketValue: 200);
+        CatalogDef ammoGunA = new CatalogDef("Gun_DigestTest", CatalogCategory.Weapon, TechTier.Industrial, marketValue: 200,
+            weaponAmmoDefName: "Ammo_556x45", weaponAmmoRounds: 60);
+        CatalogDef ammoGunB = new CatalogDef("Gun_DigestTest", CatalogCategory.Weapon, TechTier.Industrial, marketValue: 200,
+            weaponAmmoDefName: "Ammo_556x45", weaponAmmoRounds: 120);
+        True(new TechCatalog("t", new[] { baseTurret }, CoreCatalog.Research).Digest !=
+             new TechCatalog("t", new[] { providerTurret }, CoreCatalog.Research).Digest,
+            "TurretSupply enters catalog digest");
+        True(new TechCatalog("t", new[] { baseTurret }, CoreCatalog.Research).Digest !=
+             new TechCatalog("t", new[] { shellTurret }, CoreCatalog.Research).Digest,
+            "MortarShells enters catalog digest");
+        True(new TechCatalog("t", new[] { baseGun }, CoreCatalog.Research).Digest !=
+             new TechCatalog("t", new[] { ammoGunA }, CoreCatalog.Research).Digest,
+            "WeaponAmmoDefName enters catalog digest");
+        True(new TechCatalog("t", new[] { ammoGunA }, CoreCatalog.Research).Digest !=
+             new TechCatalog("t", new[] { ammoGunB }, CoreCatalog.Research).Digest,
+            "WeaponAmmoRounds enters catalog digest");
+
+        // RoleResolver.Resolve forwards the settlement seed to research providers after a stage step-down.
+        List<ulong> seenSeeds = new List<ulong>();
+        var seedSpy = new SeedCapturingResearchProvider(seenSeeds);
+        RealisticBasesApi.RegisterResearchProvider(seedSpy);
+        try
+        {
+            var missingBedDefs = CoreCatalog.Defs.Where(d => d.DefName != "Bed" && d.DefName != "Bedroll").ToList();
+            TechCatalog stepCatalog = new TechCatalog("step-seed", missingBedDefs, CoreCatalog.Research);
+            RoleResolver.Resolve(stepCatalog, TechStageModel.Create(SettlementTechStageLevel.Medieval), seed: 123456789UL);
+            True(seenSeeds.Count > 0 && seenSeeds.All(s => s == 123456789UL),
+                "stage step-down forwards settlement seed to research providers");
+        }
+        finally
+        {
+            RealisticBasesApi.UnregisterResearchProvider(seedSpy);
+        }
+    }
+
+    private sealed class SeedCapturingResearchProvider : IStageResearchProvider
+    {
+        private readonly List<ulong> seen;
+        public SeedCapturingResearchProvider(List<ulong> seen) { this.seen = seen; }
+        public int Priority => 50;
+        public bool? IsResearchDone(ResearchStageContext context)
+        {
+            seen.Add(context.Seed);
+            return null;
+        }
     }
 }

@@ -709,8 +709,9 @@ namespace RealisticBases.Generation
                 else for (int i = 0; i < input.Requirements.Residents; i++)
                 {
                     Pawn pawn = PawnGenerator.GeneratePawn(kind, settlement.Faction, map.Tile);
-                    Equip(pawn, loadout.Residents[i]);
-                    tx.Own(GenSpawn.Spawn(pawn, ToCell(homes[i]), map));
+                    IntVec3 homeCell = ToCell(homes[i]);
+                    tx.Own(GenSpawn.Spawn(pawn, homeCell, map));
+                    Equip(pawn, loadout.Residents[i], map, homeCell, t => tx.Own(t));
                     defenders.Add(pawn);
                 }
                 double nutritionPerDay = defenders.Sum(p => (p.needs?.food?.FoodFallPerTickAssumingCategory(HungerCategory.Fed) ?? 0) * 60000);
@@ -1224,7 +1225,7 @@ namespace RealisticBases.Generation
             }
         }
 
-        private static void Equip(Pawn pawn, ResidentLoadout loadout)
+        private static void Equip(Pawn pawn, ResidentLoadout loadout, Map map, IntVec3 home, Action<Thing> trackSpawned)
         {
             if (loadout.Weapon != null)
             {
@@ -1246,16 +1247,25 @@ namespace RealisticBases.Generation
                 if (apparel.PawnCanWear(pawn, true)) pawn.apparel.Wear(apparel, false);
                 else apparel.Destroy();
             }
-            if (loadout.Ammo != null && loadout.Ammo.Count > 0 && pawn.inventory?.innerContainer != null)
+            if (loadout.Ammo != null && loadout.Ammo.Count > 0)
             {
                 ThingDef ammoDef = Require(loadout.Ammo.DefName);
                 int remaining = loadout.Ammo.Count;
                 while (remaining > 0)
                 {
                     int stackCount = Math.Min(remaining, Math.Max(1, ammoDef.stackLimit));
-                    Thing ammo = ThingMaker.MakeThing(ammoDef);
+                    Thing ammo = ThingMaker.MakeThing(ammoDef, ammoDef.MadeFromStuff ? GenStuff.DefaultStuffFor(ammoDef) : null);
                     ammo.stackCount = stackCount;
-                    if (!pawn.inventory.innerContainer.TryAdd(ammo, true)) ammo.Destroy();
+                    bool stored = pawn.inventory?.innerContainer != null && pawn.inventory.innerContainer.TryAdd(ammo, true);
+                    if (!stored)
+                    {
+                        if (!GenPlace.TryPlaceThing(ammo, home, map, ThingPlaceMode.Near, out Thing placed))
+                        {
+                            ammo.Destroy(DestroyMode.Vanish);
+                            throw new InvalidOperationException("Failed to place planned weapon ammo " + ammoDef.defName + " at " + home);
+                        }
+                        if (ReferenceEquals(placed, ammo)) trackSpawned?.Invoke(placed);
+                    }
                     remaining -= stackCount;
                 }
             }

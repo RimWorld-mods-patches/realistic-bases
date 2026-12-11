@@ -27,7 +27,10 @@ namespace RealisticBases.Planning
             int nextResidents = residents ?? Residents;
             int nextEquipment = equipmentBudget ?? EquipmentValue;
             int nextDefense = defenseAllowancePercent ?? DefenseAllowancePercent;
-            return new OrdinarySettlementBudget(WealthPercent, nextEquipment, ImportValue, StandardResidentCost,
+            int nextImport = defenseAllowancePercent.HasValue
+                ? checked(OrdinarySettlementPopulation.Scale(BaseImportValue, nextDefense) + DefenseImportReserveValue)
+                : ImportValue;
+            return new OrdinarySettlementBudget(WealthPercent, nextEquipment, nextImport, StandardResidentCost,
                 nextDefense, BaseImportValue, DefenseImportReserveValue, DefenseReserveWatts, nextResidents);
         }
 
@@ -132,7 +135,7 @@ namespace RealisticBases.Planning
             return checked(P4EMaxDefenseCrossings * (miniImportPerCrossing + heavyImportPerCrossing));
         }
 
-        private static int Scale(int value, int percent) =>
+        internal static int Scale(int value, int percent) =>
             checked((int)Math.Round(value * (double)percent / 100, MidpointRounding.AwayFromZero));
     }
 }
