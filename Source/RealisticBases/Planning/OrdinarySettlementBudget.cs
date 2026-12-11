@@ -9,7 +9,7 @@ namespace RealisticBases.Planning
     {
         internal OrdinarySettlementBudget(int wealthPercent, int equipmentValue, int importValue, int residentCost,
             int defenseAllowancePercent = 100, int baseImportValue = -1,
-            int defenseImportReserveValue = 0, int defenseReserveWatts = 0)
+            int defenseImportReserveValue = 0, int defenseReserveWatts = 0, int? residentsOverride = null)
         {
             WealthPercent = wealthPercent;
             EquipmentValue = equipmentValue;
@@ -19,7 +19,19 @@ namespace RealisticBases.Planning
             BaseImportValue = baseImportValue < 0 ? importValue : baseImportValue;
             DefenseImportReserveValue = defenseImportReserveValue;
             DefenseReserveWatts = defenseReserveWatts;
-            Residents = OrdinarySettlementPopulation.AffordableResidents(equipmentValue, residentCost);
+            Residents = residentsOverride ?? OrdinarySettlementPopulation.AffordableResidents(equipmentValue, residentCost);
+        }
+
+        internal OrdinarySettlementBudget WithSizingOverride(int? residents, int? equipmentBudget, int? defenseAllowancePercent)
+        {
+            int nextResidents = residents ?? Residents;
+            int nextEquipment = equipmentBudget ?? EquipmentValue;
+            int nextDefense = defenseAllowancePercent ?? DefenseAllowancePercent;
+            int nextImport = defenseAllowancePercent.HasValue
+                ? checked(OrdinarySettlementPopulation.Scale(BaseImportValue, nextDefense) + DefenseImportReserveValue)
+                : ImportValue;
+            return new OrdinarySettlementBudget(WealthPercent, nextEquipment, nextImport, StandardResidentCost,
+                nextDefense, BaseImportValue, DefenseImportReserveValue, DefenseReserveWatts, nextResidents);
         }
 
         public int WealthPercent { get; }
@@ -123,7 +135,7 @@ namespace RealisticBases.Planning
             return checked(P4EMaxDefenseCrossings * (miniImportPerCrossing + heavyImportPerCrossing));
         }
 
-        private static int Scale(int value, int percent) =>
+        internal static int Scale(int value, int percent) =>
             checked((int)Math.Round(value * (double)percent / 100, MidpointRounding.AwayFromZero));
     }
 }

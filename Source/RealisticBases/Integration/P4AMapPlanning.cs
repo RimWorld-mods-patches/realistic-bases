@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using RealisticBases.Api;
 using RealisticBases.Persistence;
 using RealisticBases.Planning;
 using RimWorld;
@@ -41,6 +42,7 @@ namespace RealisticBases.Integration
     {
         private static TechCatalog cachedCatalog;
         private static float cachedMaintenanceFactor = float.NaN;
+        private static int cachedAmmoGeneration = -1;
         // Developer-action override for one disposable generation only. The
         // faction's persisted stage remains unchanged for ordinary maps.
         public static SettlementTechStageLevel? DebugStageNext;
@@ -72,27 +74,44 @@ namespace RealisticBases.Integration
             LayoutLocalResources resources = CaptureResources(map);
             LayoutClimate climate = CaptureClimate(map, profile.CropDef);
             int wealthPercent = worldState.GetOrCreateOrdinaryWealthPercent(settlement, seed);
+            bool debugWealthOverride = false;
             if (DebugWealthNext.HasValue)
             {
                 if (!RealisticBases.Diagnostics.P4DQuestDebugActions.Disposable)
                     throw new InvalidOperationException("P4E wealth override requires disposable profile");
                 wealthPercent = DebugWealthNext.Value;
                 DebugWealthNext = null;
+                debugWealthOverride = true;
                 worldState.GetOrCreate(settlement.ID, settlement.Faction).ordinaryWealthPercent = wealthPercent;
                 stageMode += "/debug-funded-wealth";
             }
             float maintenanceFactor = Find.Storyteller?.difficulty?.maintenanceCostFactor ?? 1f;
-            if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor)
+            int ammoGen = RealisticBasesApi.AmmoProviderGeneration;
+            if (cachedCatalog == null || cachedMaintenanceFactor != maintenanceFactor || cachedAmmoGeneration != ammoGen)
             {
                 cachedCatalog = P4ARuntimeCatalog.Capture();
                 cachedMaintenanceFactor = maintenanceFactor;
+                cachedAmmoGeneration = ammoGen;
             }
             TechCatalog catalog = cachedCatalog;
-            stage = TechStageModel.ApplyResearchProviders(stage, catalog.Research);
-            double dailyNutrition = SettlementNutritionModel.ResolveDailyNutrition(stage.Level, profile.DailyNutritionPerResident);
+            stage = TechStageModel.ApplyResearchProviders(stage, catalog.Research, seed);
+            double dailyNutrition = RealisticBasesApi.ResolveDailyNutrition(stage.Level, profile.DailyNutritionPerResident, seed);
 
             OrdinarySettlementBudget populationBudget = wealthPercent == 0 ? null :
                 OrdinarySettlementPopulation.Create(profile, stage, climate, wealthPercent);
+            if (populationBudget != null && !debugWealthOverride)
+            {
+                SettlementSizingOverride sizing = worldState.GetOrCreateSizing(settlement, () =>
+                {
+                    float threatPoints = Find.AnyPlayerHomeMap != null ? StorytellerUtility.DefaultThreatPointsNow(Find.AnyPlayerHomeMap) : 0f;
+                    SettlementSizingContext sizingCtx = new SettlementSizingContext(settlement, settlement.Faction.def.techLevel,
+                        populationBudget.Residents, populationBudget.EquipmentValue, populationBudget.DefenseAllowancePercent,
+                        threatPoints, seed);
+                    return RealisticBasesApi.ResolveSizing(sizingCtx);
+                });
+                if (sizing != null)
+                    populationBudget = populationBudget.WithSizingOverride(sizing.Residents, sizing.EquipmentBudget, sizing.DefenseAllowancePercent);
+            }
             P5StockSnapshot saleStock = populationBudget == null ? null : P5PhysicalSaleStock.AcquireForGeneration(settlement);
             var retained = populationBudget == null ? new List<Thing>() :
                 worldState.FindExisting(settlement.ID).allocatedReserves.ToList();
@@ -129,11 +148,16 @@ namespace RealisticBases.Integration
             captureWatch.Stop();
             Stopwatch planningWatch = Stopwatch.StartNew();
             ProceduralLayoutStageTimings totalStageTimings = new ProceduralLayoutStageTimings();
+            SettlementDefenseContext defenseContext = new SettlementDefenseContext(
+                settlement as Settlement, settlement.Faction?.def?.techLevel ?? TechLevel.Undefined, seed);
+            IReadOnlyList<string> customTurretPool = RealisticBasesApi.ResolveTurretPool(defenseContext);
+            string customMortarDef = RealisticBasesApi.ResolveMortarDefName(defenseContext);
             for (wallLayers = targetLayers; wallLayers >= 1; wallLayers--)
             {
                 input = new ProceduralLayoutInput(requirements, terrain, seed, catalog,
                     new LayoutFortificationReservation(wallLayers), resources: resources,
-                    plannerDegree: plannerDegree);
+                    plannerDegree: plannerDegree, customTurretPool: customTurretPool,
+                    customMortarDefName: customMortarDef);
                 result = ProceduralLayoutPlanner.Plan(input, requireJointSite: true);
                 capturedInputs?.Add(input);
                 capturedResults?.Add(result);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RealisticBases.Api;
 using RealisticBases.Core;
 using RealisticBases.Planning;
 using RimWorld;
@@ -797,9 +798,18 @@ namespace RealisticBases.AI
                 routineSupportWorkers, hostileCells, opaqueCells, safeTransferPosts, currentThreatSeverity,
                 reserveStage, fieldIntrusionNow, compoundIntrusionNow, fieldFallbackPostIds,
                 defenders.Any(p => p != null && p.Spawned && !p.Dead && p.health.HasHediffsNeedingTend()) ||
-                ownedThings.Any(t => t != null && t.Spawned && t.TryGetComp<CompRefuelable>()?.ShouldAutoRefuelNow == true &&
-                    (t is Building_TurretGun gun && gun.def != ThingDefOf.Turret_Mortar ||
-                        t.TryGetComp<CompPowerPlant>() != null)),
+                ownedThings.Any(t =>
+                {
+                    if (t == null || !t.Spawned) return false;
+                    if (t is Building_TurretGun gun && gun.def.building?.IsMortar != true && gun.TryGetComp<CompMannable>() == null)
+                    {
+                        bool? providerNeeds = RealisticBasesApi.ResolveTurretNeedsReload(gun);
+                        if (providerNeeds.HasValue) return providerNeeds.Value;
+                        return gun.TryGetComp<CompRefuelable>()?.ShouldAutoRefuelNow == true;
+                    }
+                    return t.TryGetComp<CompRefuelable>()?.ShouldAutoRefuelNow == true &&
+                        t.TryGetComp<CompPowerPlant>() != null;
+                }),
                 trigger != null, lastAssaultTick,
                 interiorEnemies.Select(p => new GridPoint(p.Position.x, p.Position.z)), interiorConceded));
             UpdateIncendiaryGate(lord, threat);
@@ -991,12 +1001,25 @@ namespace RealisticBases.AI
             }
             WorkGiver_Refuel refuel = DefDatabase<WorkGiverDef>.GetNamedSilentFail("Refuel")?.Worker as WorkGiver_Refuel;
             WorkGiver_Refuel rearm = DefDatabase<WorkGiverDef>.GetNamedSilentFail("RearmTurrets")?.Worker as WorkGiver_Refuel;
-            foreach (Thing thing in ownedThings.Where(t => t != null && t.Spawned && t.TryGetComp<CompRefuelable>() != null)
+            foreach (Thing thing in ownedThings.Where(t => t != null && t.Spawned &&
+                (t.TryGetComp<CompRefuelable>() != null || t is Building_TurretGun))
                 .OrderByDescending(t => t is Building_TurretGun && t.TryGetComp<CompMannable>() == null)
                 .ThenBy(t => t.thingIDNumber))
             {
-                if (thing is Building_TurretGun && thing.TryGetComp<CompMannable>() != null) continue;
+                if (thing is Building_TurretGun && (thing.TryGetComp<CompMannable>() != null || thing.def.building?.IsMortar == true)) continue;
                 if (!serviceRetry.Allowed(pawn.thingIDNumber, thing.thingIDNumber, GenTicks.TicksGame)) continue;
+                if (thing is Building_TurretGun)
+                {
+                    bool? providerNeeds = RealisticBasesApi.ResolveTurretNeedsReload(thing);
+                    if (providerNeeds.HasValue)
+                    {
+                        if (!providerNeeds.Value) continue;
+                        Job providerReload = RealisticBasesApi.TryGiveTurretReloadJob(pawn, thing);
+                        if (providerReload != null && SupportJobSafe(pawn, providerReload)) return providerReload;
+                        continue;
+                    }
+                }
+                if (thing.TryGetComp<CompRefuelable>() == null) continue;
                 WorkGiver_Refuel worker = thing is Building_Turret ? rearm : refuel;
                 if (worker != null && worker.HasJobOnThing(pawn, thing))
                 {
@@ -1993,8 +2016,12 @@ namespace RealisticBases.AI
             bool CarriedStock(string defName) => defenders.Any(p => p != null && p.Spawned && AssignedMortar(p) == gun &&
                 p.CurJobDef == JobDefOf.ManTurret && p.carryTracker?.CarriedThing?.def.defName == defName);
             bool available(string defName) => NearbyStock(defName) || CarriedStock(defName);
-            return (shell?.LoadedShell != null || available("Shell_HighExplosive") ||
-                incendiarySafe && available("Shell_Incendiary")) &&
+            TurretAmmoFacts providerMortar = RealisticBasesApi.ResolveTurretAmmo(gun.def, gun.def.building?.turretGunDef, gun.def.techLevel);
+            bool hasShell = shell?.LoadedShell != null ||
+                (providerMortar != null && providerMortar.MortarShells.Count > 0
+                    ? providerMortar.MortarShells.Any(s => available(s.defName))
+                    : available("Shell_HighExplosive") || incendiarySafe && available("Shell_Incendiary"));
+            return hasShell &&
                 (Find.Storyteller.difficulty.classicMortars || barrel == null || barrel.HasFuel || available("ReinforcedBarrel"));
         }
 

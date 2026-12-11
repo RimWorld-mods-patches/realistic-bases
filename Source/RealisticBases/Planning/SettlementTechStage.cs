@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using RealisticBases.Api;
 
 namespace RealisticBases.Planning
 {
@@ -11,13 +12,6 @@ namespace RealisticBases.Planning
     public static class TechStageVersions
     {
         public const int Schema = 1;
-    }
-
-    // Allows an addon to mark mod-specific research projects as done at a settlement tech stage
-    // without altering vanilla's fixed research tables.
-    public interface IStageResearchProvider
-    {
-        bool IsResearchDone(SettlementTechStageLevel stage, string researchDefName);
     }
 
     // Mirrors the order of Verse.TechLevel without referencing the engine; the
@@ -178,49 +172,23 @@ namespace RealisticBases.Planning
         public const int SpacerBandLateWeight = 45;
         public const int SpacerBandSpacerWeight = 25;
 
-        private static readonly object researchProviderLock = new object();
-        private static readonly List<IStageResearchProvider> researchProviders = new List<IStageResearchProvider>();
-
-        public static void RegisterResearchProvider(IStageResearchProvider provider)
-        {
-            if (provider == null) throw new ArgumentNullException(nameof(provider));
-            lock (researchProviderLock)
-            {
-                if (!researchProviders.Contains(provider)) researchProviders.Add(provider);
-            }
-        }
-
-        public static void UnregisterResearchProvider(IStageResearchProvider provider)
-        {
-            if (provider == null) return;
-            lock (researchProviderLock) researchProviders.Remove(provider);
-        }
-
-        // Applies registered (or explicitly supplied) research providers to produce an immutable stage
-        // whose Research set and Digest include every project allowed by a provider.
+        // Applies registered (or explicitly supplied) RealisticBases.Api research providers to produce
+        // an immutable stage whose Research set and Digest include every project allowed by a provider.
         public static SettlementTechStage ApplyResearchProviders(SettlementTechStage stage,
-            IEnumerable<CatalogResearch> projects, IEnumerable<IStageResearchProvider> providers = null)
+            IEnumerable<CatalogResearch> projects, ulong seed = 0, IEnumerable<IStageResearchProvider> providers = null)
         {
             if (stage == null || projects == null) return stage;
-            List<IStageResearchProvider> active;
-            if (providers != null)
-                active = providers.Where(p => p != null).ToList();
-            else
-                lock (researchProviderLock) active = new List<IStageResearchProvider>(researchProviders);
+            IReadOnlyList<IStageResearchProvider> active = providers != null
+                ? providers.Where(p => p != null).OrderByDescending(p => p.Priority).ToArray()
+                : RealisticBasesApi.SnapshotResearchProviders();
             if (active.Count == 0) return stage;
 
             List<string> extra = new List<string>();
             foreach (CatalogResearch project in projects)
             {
                 if (project == null || stage.HasResearch(project.DefName)) continue;
-                for (int i = 0; i < active.Count; i++)
-                {
-                    if (active[i].IsResearchDone(stage.Level, project.DefName))
-                    {
-                        extra.Add(project.DefName);
-                        break;
-                    }
-                }
+                if (RealisticBasesApi.ResolveResearchDone(stage.Level, project.DefName, seed, active))
+                    extra.Add(project.DefName);
             }
             return extra.Count == 0 ? stage : stage.WithExtraResearch(extra);
         }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using RealisticBases.Api;
 
 namespace RealisticBases.Planning
 {
@@ -63,7 +64,8 @@ namespace RealisticBases.Planning
 
     public sealed class ResidentLoadout
     {
-        internal ResidentLoadout(int index, LoadoutRole role, bool elite, LoadoutItem weapon, IEnumerable<LoadoutItem> apparel, LoadoutItem utility)
+        internal ResidentLoadout(int index, LoadoutRole role, bool elite, LoadoutItem weapon,
+            IEnumerable<LoadoutItem> apparel, LoadoutItem utility, LoadoutItem ammo = null)
         {
             Index = index;
             Role = role;
@@ -71,6 +73,7 @@ namespace RealisticBases.Planning
             Weapon = weapon;
             Apparel = new ReadOnlyCollection<LoadoutItem>(apparel.ToList());
             Utility = utility;
+            Ammo = ammo;
         }
 
         public int Index { get; }
@@ -81,7 +84,9 @@ namespace RealisticBases.Planning
         public IReadOnlyList<LoadoutItem> Apparel { get; }
         // Belt item (pop packs, shield belt) or null.
         public LoadoutItem Utility { get; }
-        public IEnumerable<LoadoutItem> Items => new[] { Weapon, Utility }.Where(i => i != null).Concat(Apparel);
+        // Provider-supplied weapon ammo funded with the resident's gear, or null.
+        public LoadoutItem Ammo { get; }
+        public IEnumerable<LoadoutItem> Items => new[] { Weapon, Utility, Ammo }.Where(i => i != null).Concat(Apparel);
         public override string ToString() => "#" + Index + " " + Role + (Elite ? "*" : string.Empty) + " " + string.Join(" ", Items);
     }
 
@@ -238,34 +243,12 @@ namespace RealisticBases.Planning
                 layout == null || layout.Power == null ? 0 : layout.Power.Generators, layout != null && layout.Court != null);
         }
 
-        private static readonly object downgradeLock = new object();
-        private static readonly List<Func<SettlementTechStageLevel, bool>> weaponDowngradePolicies =
-            new List<Func<SettlementTechStageLevel, bool>>();
-
-        public static void RegisterWeaponDowngradePolicy(Func<SettlementTechStageLevel, bool> policy)
-        {
-            if (policy == null) throw new ArgumentNullException(nameof(policy));
-            lock (downgradeLock)
-            {
-                if (!weaponDowngradePolicies.Contains(policy)) weaponDowngradePolicies.Add(policy);
-            }
-        }
-
-        public static void UnregisterWeaponDowngradePolicy(Func<SettlementTechStageLevel, bool> policy)
-        {
-            if (policy == null) return;
-            lock (downgradeLock) weaponDowngradePolicies.Remove(policy);
-        }
-
-        private static bool ShouldAllowWeaponDowngrade(SettlementTechStageLevel stage, bool? explicitFlag)
+        private static bool ShouldAllowWeaponDowngrade(SettlementTechStageLevel stage, ResidentPlan resident,
+            int shortfall, ulong seed, bool? explicitFlag)
         {
             if (explicitFlag.HasValue) return explicitFlag.Value;
-            lock (downgradeLock)
-            {
-                for (int i = weaponDowngradePolicies.Count - 1; i >= 0; i--)
-                    if (weaponDowngradePolicies[i](stage)) return true;
-            }
-            return false;
+            return RealisticBasesApi.ResolveWeaponDowngrade(stage, resident.Index, resident.Role,
+                resident.Weapon?.DefName, shortfall, seed);
         }
 
         public static SettlementLoadout Build(LayoutRequirements requirements, LayoutKit kit, TechCatalog catalog,
@@ -328,8 +311,11 @@ namespace RealisticBases.Planning
                 }
             }
             if (result.EquipmentValue > limit) { keepUtility = false; degradations.Add("utility_dropped"); result = assemble(); }
-            if (result.EquipmentValue > limit && ShouldAllowWeaponDowngrade(stage.Level, allowWeaponDowngrade))
+            if (result.EquipmentValue > limit)
             {
+                int shortfall = result.EquipmentValue - limit;
+                if (plans.Any(p => p.Weapon != null && ShouldAllowWeaponDowngrade(stage.Level, p, shortfall, seed, allowWeaponDowngrade)))
+                {
                 List<ResidentPlan> downgraded = plans.Select(p => new ResidentPlan
                 {
                     Index = p.Index, Role = p.Role, Elite = p.Elite, Weapon = p.Weapon, Apparel = p.Apparel, Utility = p.Utility
@@ -350,10 +336,12 @@ namespace RealisticBases.Planning
                     int bestIdx = -1;
                     PlannedItem bestReplacement = null;
                     int bestSaving = 0;
+                    int currentShortfall = trial.EquipmentValue - limit;
                     for (int i = 0; i < downgraded.Count; i++)
                     {
                         ResidentPlan p = downgraded[i];
                         if (p.Weapon == null) continue;
+                        if (!ShouldAllowWeaponDowngrade(stage.Level, p, currentShortfall, seed, allowWeaponDowngrade)) continue;
                         int currentValue = p.Weapon.Realize(catalog, qualityShift).Value;
                         PlannedItem cheaper = builder.CheaperWeapon(p.Index, p.Role, p.Elite, p.Weapon.DefName, qualityShift, currentValue);
                         if (cheaper == null) continue;
@@ -368,6 +356,7 @@ namespace RealisticBases.Planning
                     if (bestIdx < 0) break;
                     downgraded[bestIdx].Weapon = bestReplacement;
                     changed = true;
+                }
                 }
             }
             if (result.EquipmentValue > limit)
@@ -455,9 +444,21 @@ namespace RealisticBases.Planning
             public List<PlannedItem> Apparel;
             public PlannedItem Utility;
 
-            public ResidentLoadout Realize(TechCatalog catalog, int shift, bool keepUtility) =>
-                new ResidentLoadout(Index, Role, Elite, Weapon == null ? null : Weapon.Realize(catalog, shift),
-                    Apparel.Select(a => a.Realize(catalog, shift)), keepUtility && Utility != null ? Utility.Realize(catalog, shift) : null);
+            public ResidentLoadout Realize(TechCatalog catalog, int shift, bool keepUtility)
+            {
+                LoadoutItem weapon = Weapon == null ? null : Weapon.Realize(catalog, shift);
+                LoadoutItem ammo = null;
+                if (weapon != null && catalog.TryGet(weapon.DefName, out CatalogDef wdef) &&
+                    !string.IsNullOrEmpty(wdef.WeaponAmmoDefName) && wdef.WeaponAmmoRounds > 0 &&
+                    catalog.TryGet(wdef.WeaponAmmoDefName, out CatalogDef ammoDef))
+                {
+                    ammo = new LoadoutItem(ammoDef.DefName, null, null, wdef.WeaponAmmoRounds,
+                        UnitValue(catalog, ammoDef.DefName, null, null));
+                }
+                return new ResidentLoadout(Index, Role, Elite, weapon,
+                    Apparel.Select(a => a.Realize(catalog, shift)),
+                    keepUtility && Utility != null ? Utility.Realize(catalog, shift) : null, ammo);
+            }
         }
 
         private sealed class Builder
