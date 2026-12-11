@@ -73,11 +73,40 @@ public static partial class Actions
             ["ours"] = map.generatorDef?.defName == GeneratorDef,
             ["map_state_active"] = MapStateActive(map),
             ["residents"] = residents.Count,
+            ["resident_ids"] = residents.Select(p => p.thingIDNumber).OrderBy(n => n).ToList(),
             ["weapons"] = weapons.GroupBy(d => d.defName).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count()),
             ["max_weapon_tech"] = weapons.Count == 0 ? null : weapons.Max(d => d.techLevel).ToString(),
             ["buildings"] = faction == null ? 0 : map.listerThings.AllThings.Count(t => t is Building && t.Faction == faction),
             ["hilliness"] = Find.WorldGrid[map.Tile].hilliness.ToString(),
             ["wiped_on_load"] = WipedOnLoad(map),
+            ["size"] = map.Size.x,
+        });
+    }
+
+    /// <summary>
+    /// Opens the map of a settlement again, as a caravan's arrival does, after the game removed its earlier map.
+    /// Request: "settlement", its world object ID; "size", the side of the map, as when it was generated. Emits
+    /// rb_reopened with the map and the faction's humanlike residents by thing ID.
+    /// </summary>
+    [DebugAction(Category, "Live: rb reopen", allowedGameStates = AllowedGameStates.PlayingOnMap)]
+    public static void RbReopen()
+    {
+        var request = Request();
+        var id = Int(request, "settlement", -1);
+        var size = Int(request, "size", 0);
+        Require(size > 0, "Give the map's \"size\", as when it was generated");
+        var settlement = Find.WorldObjects.Settlements.FirstOrDefault(s => s.ID == id);
+        Require(settlement != null, $"No settlement {id}");
+        Require(!settlement.HasMap, $"Settlement {id} still has its map {settlement.Map?.uniqueID}");
+        var map = GetOrGenerateMapUtility.GetOrGenerateMap(settlement.Tile, new IntVec3(size, 1, size), null);
+        var faction = settlement.Faction;
+        Emit("rb_reopened", new Dictionary<string, object>
+        {
+            ["map"] = map.uniqueID,
+            ["settlement"] = settlement.ID,
+            ["map_state_active"] = MapStateActive(map),
+            ["residents"] = map.mapPawns.SpawnedPawnsInFaction(faction).Where(p => p.RaceProps.Humanlike)
+                .Select(p => p.thingIDNumber).OrderBy(n => n).ToList(),
         });
     }
 

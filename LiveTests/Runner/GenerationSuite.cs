@@ -27,6 +27,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         new("RBG01", "A flat settlement generates with our generator, residents and buildings"),
         .. Stages.Select(s => new CaseResult(s.Id, $"A {s.Stage} settlement plans at its stage, with no weapon above {s.MaxWeaponTech}")),
         new("RBG06", "A visited settlement keeps its residents and things across a save and load, and its garrison reloads"),
+        new("RBG07", "A settlement left and reopened gets back its archived residents and assets, after its faction built another"),
     ];
 
     /// <summary>
@@ -50,7 +51,78 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         foreach (var (id, stage, maxWeaponTech) in Stages)
             await Step(id, () => GenerateAtStage(stage, maxWeaponTech));
         await Step("RBG06", SaveLoad);
+        await Step("RBG07", LeaveAndReopen);
     }
+
+    /// <summary>
+    /// A settlement whose map the game removes, as when a caravan leaves, is archived; another settlement of the same
+    /// faction is generated meanwhile, as a player visits several; reopening the first restores what was archived.
+    /// </summary>
+    private async Task<JsonNode> LeaveAndReopen()
+    {
+        await game.InvokeAsync("pause", ct);
+        var (first, _) = await Generate("flat", "Flat");
+        var map = (int)first["map"]!;
+        // With no colonist on it, the game removes the map on the next tick, and the mod archives the settlement.
+        await game.InvokeAsync("resume", ct);
+        await Until(() => Task.FromResult(FindLogEvent("MAP_REMOVED", map) != null), 60,
+            $"The game did not remove map {map} within 60 seconds");
+        await game.InvokeAsync("pause", ct);
+        var archived = Ids(LogEvent("P5_RESIDENT_ARCHIVE", map)["residents"]);
+        var assets = LogEvent("P5_ASSET_ARCHIVE", map)["assets"];
+
+        // Generate fails if this settlement takes a resident the first one's archive holds.
+        var (second, _) = await Generate("flat", "Flat");
+
+        var reopened = await game.RequestAsync("rb reopen", "rb_reopened",
+            new JsonObject { ["settlement"] = first["settlement"]!.DeepClone(), ["size"] = first["size"]!.DeepClone() }, ct,
+            GenerationSeconds);
+        var reopenedMap = (int)reopened["map"]!;
+        var restore = LogEvent("P5_RESIDENT_RESTORE", reopenedMap);
+        var restored = Ids(restore["restored"]);
+        if (!restored.SetEquals(archived))
+            throw new CaseFailure($"Settlement {first["settlement"]} restored residents {restore["restored"]} "
+                + $"(fates {restore.GetValueOrDefault("fates")}), not the archived {string.Join(",", archived.Order())}");
+        var applied = LogEvent("P5_ASSET_RESTORE", reopenedMap)["applied"];
+        if (applied != $"{assets}/{assets}")
+            throw new CaseFailure($"Settlement {first["settlement"]} restored {applied} assets, not all {assets} archived");
+        return new JsonObject
+        {
+            ["settlement"] = first["settlement"]!.DeepClone(), ["archived_map"] = map, ["reopened_map"] = reopenedMap,
+            ["residents"] = restore["restored"], ["assets"] = applied, ["other_settlement"] = second["settlement"]!.DeepClone(),
+        };
+    }
+
+    /// <summary>
+    /// Residents the mod holds in a settlement's archive, by thing ID, with the settlement: archived when the game removed
+    /// its map, and not restored since.
+    /// </summary>
+    private Dictionary<int, string> HeldInArchives()
+    {
+        var held = new Dictionary<int, string>();
+        foreach (var (name, facts) in LogEvents("P5_RESIDENT_ARCHIVE", "P5_RESIDENT_RESTORE"))
+        {
+            var settlement = facts.GetValueOrDefault("settlement") ?? "?";
+            foreach (var id in held.Where(p => p.Value == settlement).Select(p => p.Key).ToList())
+                held.Remove(id);
+            if (name == "P5_RESIDENT_ARCHIVE")
+                foreach (var id in Ids(facts.GetValueOrDefault("residents") ?? ""))
+                    held[id] = settlement;
+        }
+        return held;
+    }
+
+    /// <summary>The mod's log events of the given names, in order, with their key=value facts.</summary>
+    private List<(string Name, Dictionary<string, string> Facts)> LogEvents(params string[] names)
+    {
+        var pattern = new Regex($@"\[RealisticBases:P\d\] event=({string.Join("|", names)}) tick=\d+ (.*)$");
+        using var stream = new FileStream(game.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
+            .Where(m => m.Success).Select(m => (m.Groups[1].Value, Facts(m.Groups[2].Value))).ToList();
+    }
+
+    private static HashSet<int> Ids(string list) =>
+        list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
 
     /// <summary>
     /// A save and load of the game with a settlement a colonist visits, so its map stays: the maps of the earlier cases
@@ -111,6 +183,12 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
             if (!validate.TryGetValue(fact, out var value) || value != "True")
                 throw new CaseFailure($"Map {map}: FINAL_VALIDATE has {fact}={value ?? "nothing"}");
         result["final_validate"] = new JsonObject(validate.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value)));
+        var held = HeldInArchives();
+        var taken = result["resident_ids"]!.AsArray().Select(n => (int)n!).Where(held.ContainsKey).ToList();
+        if (taken.Count > 0)
+            throw new CaseFailure($"Settlement {result["settlement"]} of {result["faction"]} took residents archived for other "
+                + "settlements, which would be missing when those are reopened: "
+                + string.Join(", ", taken.Select(id => $"{id} (settlement {held[id]})")));
         var plan = LogEvent("PROCEDURAL_PLAN", map);
         if (plan.GetValueOrDefault("success") != "True")
             throw new CaseFailure($"Map {map}: PROCEDURAL_PLAN has success={plan.GetValueOrDefault("success")}");
@@ -132,9 +210,14 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         var line = new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
             .LastOrDefault(m => m.Success);
         if (line == null) return null;
-        // A value with spaces in it, such as a rejection summary, splits into words; the first value of a key wins.
+        return Facts(line.Groups[1].Value);
+    }
+
+    // A value with spaces in it, such as a rejection summary, splits into words; the first value of a key wins.
+    private static Dictionary<string, string> Facts(string text)
+    {
         var facts = new Dictionary<string, string>();
-        foreach (var pair in line.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)))
+        foreach (var pair in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)))
             facts.TryAdd(pair[0], pair.Length > 1 ? pair[1] : "");
         return facts;
     }
