@@ -11,8 +11,8 @@
   <PropertyGroup>
     <LiveTestsHarnessRepository>https://github.com/RimWorld-mods-patches/rimworld-livetests.git</LiveTestsHarnessRepository>
     <LiveTestsHarnessVersion>0.1.0</LiveTestsHarnessVersion>
-    <!-- rimw-63-save-load (RIMW-63, save load and case-pack state groups); move to main once it merges -->
-    <LiveTestsHarnessCommit>3cf9561089056ce91ddb6019b0a08df335b4a3fa</LiveTestsHarnessCommit>
+    <!-- rimw-63-save-load (RIMW-63: save load, case-pack state groups, TestMod.props); move to main once it merges -->
+    <LiveTestsHarnessCommit>44ebaf077dc6a452988f0fed8c36cd8a8444604e</LiveTestsHarnessCommit>
 
     <LiveTestsModules></LiveTestsModules>
     <LiveTestsExecutable>realistic-bases-livetests</LiveTestsExecutable>

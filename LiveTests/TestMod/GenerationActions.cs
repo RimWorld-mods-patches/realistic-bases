@@ -26,7 +26,9 @@ public static partial class Actions
     /// at that tech stage instead of its faction's; "visit", true to move the first colonist of the player's home to the
     /// settlement's edge, as a caravan arrives, which keeps the map: without a colonist on it the game removes the map and
     /// the mod archives the settlement a tick later; "keep", true to keep the map with no colonist on it, for a case whose
-    /// colonist would be a threat to the garrison (see <see cref="KeptMaps"/>). Emits rb_generated with the map, the settlement, the generator,
+    /// colonist would be a threat to the garrison (see <see cref="KeptMaps"/>); "providers", true to arm the test sizing
+    /// provider and post-spawn hook for this generation, with "residents" for the sizing provider to ask for. The event
+    /// then also has "post_spawn_hook", what the hook saw, or null when it was not called. Emits rb_generated with the map, the settlement, the generator,
     /// whether the mod's map state is active, counts of the faction's residents and buildings, and the residents'
     /// weapons with the highest tech level among them.
     /// </summary>
@@ -51,11 +53,20 @@ public static partial class Actions
             next.SetValue(null, Enum.Parse(stageType, stage));
         }
 
+        var providers = Flag(request, "providers");
+        if (providers) ArmProviders(Int(request, "residents", 0) is > 0 and var asked ? asked : null);
         var before = Find.Maps.Select(m => m.uniqueID).ToHashSet();
-        generate.Invoke(null, new object[]
+        try
         {
-            Flag(request, "visit"), terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
-        });
+            generate.Invoke(null, new object[]
+            {
+                Flag(request, "visit"), terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
+            });
+        }
+        finally
+        {
+            if (providers) DisarmProviders();
+        }
         var map = Find.Maps.FirstOrDefault(m => !before.Contains(m.uniqueID));
         Require(map != null, "No new map after generation; see the log for the reason");
         if (Flag(request, "keep")) KeptMaps.Add(map.uniqueID);
@@ -82,6 +93,7 @@ public static partial class Actions
             ["hilliness"] = Find.WorldGrid[map.Tile].hilliness.ToString(),
             ["wiped_on_load"] = WipedOnLoad(map),
             ["size"] = map.Size.x,
+            ["post_spawn_hook"] = providers ? HookSaw : null,
         });
     }
 

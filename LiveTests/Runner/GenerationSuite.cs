@@ -28,7 +28,8 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         .. Stages.Select(s => new CaseResult(s.Id, $"A {s.Stage} settlement plans at its stage, with no weapon above {s.MaxWeaponTech}")),
         new("RBG06", "A visited settlement keeps its residents and things across a save and load, and its garrison reloads"),
         new("RBG07", "A settlement left and reopened gets back its archived residents and assets, after its faction built another"),
-        new("RBG08", "A raid at a visited settlement raises the garrison's alarm and assigns its duties"),
+        new("RBG08", "A raid at a settlement raises the garrison's alarm and assigns its duties"),
+        new("RBG09", "A registered sizing provider sets a settlement's residents, and the post-spawn hook sees the settlement"),
     ];
 
     /// <summary>
@@ -54,6 +55,28 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         await Step("RBG06", SaveLoad);
         await Step("RBG07", LeaveAndReopen);
         await Step("RBG08", Raid);
+        await Step("RBG09", Providers);
+    }
+
+    /// <summary>
+    /// Another mod's providers through Realistic Bases' API: the test mod's sizing provider asks for the population's
+    /// minimum of 4 residents, and its post-spawn hook reports the settlement it was called for.
+    /// </summary>
+    private async Task<JsonNode> Providers()
+    {
+        const int residents = 4;
+        var (result, plan) = await Generate("flat", "Flat", providers: residents);
+        var map = result["map"];
+        if (plan.GetValueOrDefault("residents") != residents.ToString())
+            throw new CaseFailure($"Map {map} was planned for {plan.GetValueOrDefault("residents")} residents, not the provider's {residents}");
+        if ((int?)result["residents"] != residents)
+            throw new CaseFailure($"Map {map} has {result["residents"]} residents, not the provider's {residents}");
+        if (result["post_spawn_hook"] is not JsonObject hook)
+            throw new CaseFailure($"The post-spawn hook was not called for map {map}");
+        if ((int?)hook["map"] != (int?)map || (int?)hook["settlement"] != (int?)result["settlement"] || (bool?)hook["procedural"] != true)
+            throw new CaseFailure($"The post-spawn hook saw {hook.ToJsonString()}, not map {map} of settlement {result["settlement"]} "
+                + "with the procedural layout");
+        return result;
     }
 
     /// <summary>
@@ -204,9 +227,14 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     }
 
     private async Task<(JsonObject Result, Dictionary<string, string> Plan)> Generate(string terrain, string hilliness,
-        string? stage = null, bool visit = false, bool keep = false)
+        string? stage = null, bool visit = false, bool keep = false, int? providers = null)
     {
         var request = new JsonObject { ["terrain"] = terrain, ["visit"] = visit, ["keep"] = keep };
+        if (providers is { } residents)
+        {
+            request["providers"] = true;
+            request["residents"] = residents;
+        }
         if (stage != null) request["stage"] = stage;
         var result = await game.RequestAsync("rb generate", "rb_generated", request, ct, GenerationSeconds);
         var map = (int?)result["map"];

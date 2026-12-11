@@ -23,6 +23,7 @@ public static partial class Actions
 
     static partial void RegisterCasePack()
     {
+        RegisterProviders();
         new Harmony("livetests.realisticbases").Patch(AccessTools.Method(typeof(Settlement), nameof(Settlement.ShouldRemoveMapNow)),
             postfix: new HarmonyMethod(typeof(Actions), nameof(KeepMap)));
         StateGroups["rb_settlements"] = _ => Find.Maps
