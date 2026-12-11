@@ -17,7 +17,7 @@ log, such as a rejected plan or a failed spawn, fails the run.
 
 | Suite | Games | Cases |
 |---|---|---|
-| `generation` | one | `RBG01` a flat settlement generates with our generator, residents and buildings; `RBG02`-`RBG05` settlements planned at the Neolithic, Medieval, IndustrialLate and Spacer stages carry no weapon above their stage; `RBG06` a visited settlement keeps its residents and things across a save and load (the `rb_settlements` state group), and its garrison reloads; `RBG07` a settlement left and reopened gets back its archived residents and assets after its faction built another; `RBG08` a raid raises the garrison's alarm; `RBG09` a registered sizing provider and post-spawn hook take effect |
+| `generation` | one | `RBG01` a flat settlement generates with our generator, residents and buildings; `RBG02`-`RBG05` settlements planned at the Neolithic, Medieval, IndustrialLate and Spacer stages carry no weapon above their stage; `RBG06` a visited settlement keeps its residents and things across a save and load (the `rb_settlements` state group), and its garrison reloads; `RBG07` a settlement left and reopened gets back its archived residents and assets after its faction built another; `RBG08` a raid raises the garrison's alarm; `RBG09` a registered sizing provider and post-spawn hook take effect; `RBG10` archived residents are held from reuse for 15 days, then released, with every move recorded and a reopen restoring the rest |
 
 Every generation also fails if the first load would remove something the mod placed (anything but vanilla's rubble under
 rock chunks), or if a new settlement takes a resident another settlement's archive still holds.

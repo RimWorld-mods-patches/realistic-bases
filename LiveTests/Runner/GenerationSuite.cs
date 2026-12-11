@@ -30,6 +30,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         new("RBG07", "A settlement left and reopened gets back its archived residents and assets, after its faction built another"),
         new("RBG08", "A raid at a settlement raises the garrison's alarm and assigns its duties"),
         new("RBG09", "A registered sizing provider sets a settlement's residents, and the post-spawn hook sees the settlement"),
+        new("RBG10", "Archived residents are held from reuse for 15 days, then may move, and a reopen restores the rest"),
     ];
 
     /// <summary>
@@ -56,6 +57,75 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         await Step("RBG07", LeaveAndReopen);
         await Step("RBG08", Raid);
         await Step("RBG09", Providers);
+        await Step("RBG10", HoldAndRelease);
+    }
+
+    /// <summary>
+    /// A settlement's archived residents: vanilla may not reuse them until 15 days after the archive, then may, except
+    /// the last one. Two more settlements of the faction are generated after the hold; whether they take any of them is
+    /// vanilla's chance, so the case requires only that each move is recorded (Generate checks that no settlement takes a
+    /// held resident) and that reopening the settlement restores exactly the residents still archived.
+    /// </summary>
+    private async Task<JsonNode> HoldAndRelease()
+    {
+        await game.InvokeAsync("pause", ct);
+        var (first, _) = await Generate("flat", "Flat");
+        var map = (int)first["map"]!;
+        var settlement = first["settlement"]!.ToString();
+        await game.InvokeAsync("resume", ct);
+        await Until(() => Task.FromResult(FindLogEvent("MAP_REMOVED", map) != null), 60,
+            $"The game did not remove map {map} within 60 seconds");
+        await game.InvokeAsync("pause", ct);
+
+        var held = await Redress(settlement);
+        if (held.Any(p => p.Value is "True"))
+            throw new CaseFailure($"Within the hold, vanilla may reuse residents {string.Join(",", held.Where(p => p.Value == "True").Select(p => p.Key))} "
+                + $"of settlement {settlement}");
+        await game.RequestAsync("rb advance", "rb_advanced", new JsonObject { ["days"] = 16 }, ct);
+        var released = await Redress(settlement);
+        var alive = released.Where(p => p.Value != "absent").ToList();
+        if (alive.Count > 1 && alive.All(p => p.Value != "True"))
+            throw new CaseFailure($"16 days after the archive, vanilla may still reuse none of settlement {settlement}'s residents");
+        if (alive.Count == 1 && alive[0].Value == "True")
+            throw new CaseFailure($"Settlement {settlement}'s last archived resident {alive[0].Key} is released");
+
+        // Generate fails if either takes a resident without the move being recorded.
+        var others = new JsonArray();
+        for (var i = 0; i < 2; i++)
+            others.Add((await Generate("flat", "Flat")).Result["settlement"]!.DeepClone());
+        var moved = LogEvents("P5_RESIDENT_MOVED").Select(e => e.Facts).Where(f => f.GetValueOrDefault("settlement") == settlement)
+            .Select(f => int.Parse(f["pawn"])).ToHashSet();
+        var expected = Ids(string.Join(",", released.Keys)).Except(moved).ToHashSet();
+
+        var reopened = await game.RequestAsync("rb reopen", "rb_reopened",
+            new JsonObject { ["settlement"] = first["settlement"]!.DeepClone(), ["size"] = first["size"]!.DeepClone() }, ct,
+            GenerationSeconds);
+        var restore = LogEvent("P5_RESIDENT_RESTORE", (int)reopened["map"]!);
+        var restored = Ids(restore["restored"]);
+        if (!restored.SetEquals(expected))
+            throw new CaseFailure($"Settlement {settlement} restored {restore["restored"]} (fates {restore.GetValueOrDefault("fates")}), "
+                + $"not its archive less the moved {string.Join(",", moved.Order())}: {string.Join(",", expected.Order())}");
+        return new JsonObject
+        {
+            ["settlement"] = settlement,
+            ["held"] = new JsonObject(held.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
+            ["released"] = new JsonObject(released.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
+            ["other_settlements"] = others,
+            ["moved"] = new JsonArray(moved.Order().Select(m => (JsonNode)m).ToArray()),
+            ["restored"] = restore["restored"],
+        };
+    }
+
+    /// <summary>Whether vanilla may reuse each archived resident of the settlement, as "True", "False" or "absent".</summary>
+    private async Task<Dictionary<string, string>> Redress(string settlement)
+    {
+        var result = await game.RequestAsync("rb redress", "rb_redress", new JsonObject { ["settlement"] = int.Parse(settlement) }, ct);
+        return result["candidates"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValueKind() switch
+        {
+            System.Text.Json.JsonValueKind.True => "True",
+            System.Text.Json.JsonValueKind.False => "False",
+            _ => p.Value!.ToString(),
+        });
     }
 
     /// <summary>
