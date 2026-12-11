@@ -25,17 +25,53 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     public override List<CaseResult> Cases => cases ??=
     [
         new("RBG01", "A flat settlement generates with our generator, residents and buildings"),
+        .. Stages.Select(s => new CaseResult(s.Id, $"A {s.Stage} settlement plans at its stage, with no weapon above {s.MaxWeaponTech}")),
     ];
+
+    /// <summary>
+    /// Tech stages planned once each instead of the faction's, and the highest weapon tech level their residents may
+    /// carry. A Neolithic settlement also has no turret.
+    /// </summary>
+    private static readonly (string Id, string Stage, string MaxWeaponTech)[] Stages =
+    [
+        ("RBG02", "Neolithic", "Neolithic"),
+        ("RBG03", "Medieval", "Medieval"),
+        ("RBG04", "IndustrialLate", "Industrial"),
+        ("RBG05", "Spacer", "Spacer"),
+    ];
+
+    // Verse.TechLevel, in order.
+    private static readonly string[] TechLevels = ["Undefined", "Animal", "Neolithic", "Medieval", "Industrial", "Spacer", "Ultra", "Archotech"];
 
     public override async Task RunAsync()
     {
-        await Step("RBG01", () => Generate("flat", "Flat"));
+        await Step("RBG01", async () => (await Generate("flat", "Flat")).Result);
+        foreach (var (id, stage, maxWeaponTech) in Stages)
+            await Step(id, () => GenerateAtStage(stage, maxWeaponTech));
     }
 
-    private async Task<JsonNode> Generate(string terrain, string hilliness)
+    private async Task<JsonNode> GenerateAtStage(string stage, string maxWeaponTech)
     {
-        var result = await game.RequestAsync("rb generate", "rb_generated", new JsonObject { ["terrain"] = terrain }, ct,
-            GenerationSeconds);
+        var (result, plan) = await Generate("flat", "Flat", stage);
+        var map = result["map"];
+        if (plan.GetValueOrDefault("stage") != stage || plan.GetValueOrDefault("stageMode") != "debug-once")
+            throw new CaseFailure($"Map {map} was planned at stage {plan.GetValueOrDefault("stage")} " +
+                $"({plan.GetValueOrDefault("stageMode")}), not {stage} (debug-once)");
+        if ((string?)result["max_weapon_tech"] is { } carried && Array.IndexOf(TechLevels, carried) > Array.IndexOf(TechLevels, maxWeaponTech))
+            throw new CaseFailure($"Map {map}: a {stage} resident carries a {carried} weapon; weapons: {result["weapons"]?.ToJsonString()}");
+        if (stage == "Neolithic" && plan.GetValueOrDefault("turret") != "none")
+            throw new CaseFailure($"Map {map}: the Neolithic settlement has turret {plan.GetValueOrDefault("turret")}");
+        result["plan"] = new JsonObject(plan.Where(p => p.Key is "stage" or "stageMode" or "residents" or "turret" or "success")
+            .Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value)));
+        return result;
+    }
+
+    private async Task<(JsonObject Result, Dictionary<string, string> Plan)> Generate(string terrain, string hilliness,
+        string? stage = null)
+    {
+        var request = new JsonObject { ["terrain"] = terrain };
+        if (stage != null) request["stage"] = stage;
+        var result = await game.RequestAsync("rb generate", "rb_generated", request, ct, GenerationSeconds);
         var map = (int?)result["map"];
         if ((bool?)result["ours"] != true)
             throw new CaseFailure($"Map {map} used generator {result["generator"]}, not Realistic Bases'");
@@ -53,7 +89,10 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
             if (!validate.TryGetValue(fact, out var value) || value != "True")
                 throw new CaseFailure($"Map {map}: FINAL_VALIDATE has {fact}={value ?? "nothing"}");
         result["final_validate"] = new JsonObject(validate.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value)));
-        return result;
+        var plan = LogEvent("PROCEDURAL_PLAN", map);
+        if (plan.GetValueOrDefault("success") != "True")
+            throw new CaseFailure($"Map {map}: PROCEDURAL_PLAN has success={plan.GetValueOrDefault("success")}");
+        return (result, plan);
     }
 
     /// <summary>
@@ -68,8 +107,10 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         var line = new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
             .LastOrDefault(m => m.Success)
             ?? throw new CaseFailure($"No {name} event for map {map} in the log");
-        return line.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => pair.Split('=', 2))
-            .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? kv[1] : "");
+        // A value with spaces in it, such as a rejection summary, splits into words; the first value of a key wins.
+        var facts = new Dictionary<string, string>();
+        foreach (var pair in line.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)))
+            facts.TryAdd(pair[0], pair.Length > 1 ? pair[1] : "");
+        return facts;
     }
 }

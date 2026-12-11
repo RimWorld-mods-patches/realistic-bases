@@ -16,12 +16,16 @@ public static partial class Actions
     private const string DebugActionsType = "RealisticBases.Diagnostics.P0DebugActions";
     private const string MapStateType = "RealisticBases.Persistence.P0MapState";
     private const string GeneratorDef = "RB_P0_Base_Faction";
+    private const string PlannerType = "RealisticBases.Integration.P4AMapPlanner";
+    private const string StageType = "RealisticBases.Planning.SettlementTechStageLevel";
 
     /// <summary>
     /// Generates a hostile settlement of the first hostile humanlike faction on a new temperate forest tile, through the
     /// same path as the mod's "Generate isolated ... settlement" debug actions, and reports it. Request: "terrain", one
-    /// of flat, foothill or mountainous (default flat). Emits rb_generated with the map, the settlement, the generator,
-    /// whether the mod's map state is active, and counts of the faction's residents and buildings.
+    /// of flat, foothill or mountainous (default flat); "stage", a SettlementTechStageLevel name, to plan this settlement
+    /// at that tech stage instead of its faction's. Emits rb_generated with the map, the settlement, the generator,
+    /// whether the mod's map state is active, counts of the faction's residents and buildings, and the residents'
+    /// weapons with the highest tech level among them.
     /// </summary>
     [DebugAction(Category, "Live: rb generate", allowedGameStates = AllowedGameStates.PlayingOnMap)]
     public static void RbGenerate()
@@ -35,6 +39,15 @@ public static partial class Actions
             .FirstOrDefault(m => m.Name == "GenerateIsolatedHostileSettlement" && m.GetParameters().Length == 6);
         Require(generate != null, $"No {DebugActionsType}.GenerateIsolatedHostileSettlement; was it renamed?");
 
+        if (Str(request, "stage") is { } stage)
+        {
+            var stageType = ModType(StageType);
+            Require(Enum.GetNames(stageType).Contains(stage), $"Unknown stage {stage}; use one of {string.Join(", ", Enum.GetNames(stageType))}");
+            var next = ModType(PlannerType).GetField("DebugStageNext", BindingFlags.Static | BindingFlags.Public);
+            Require(next != null, $"No {PlannerType}.DebugStageNext; was it renamed?");
+            next.SetValue(null, Enum.Parse(stageType, stage));
+        }
+
         var before = Find.Maps.Select(m => m.uniqueID).ToHashSet();
         generate.Invoke(null, new object[]
         {
@@ -45,6 +58,10 @@ public static partial class Actions
 
         var settlement = map.Parent as Settlement;
         var faction = settlement?.Faction;
+        var residents = faction == null
+            ? new List<Pawn>()
+            : map.mapPawns.SpawnedPawnsInFaction(faction).Where(p => p.RaceProps.Humanlike).ToList();
+        var weapons = residents.Select(p => p.equipment?.Primary?.def).Where(d => d != null).ToList();
         Emit("rb_generated", new Dictionary<string, object>
         {
             ["map"] = map.uniqueID,
@@ -53,7 +70,9 @@ public static partial class Actions
             ["generator"] = map.generatorDef?.defName,
             ["ours"] = map.generatorDef?.defName == GeneratorDef,
             ["map_state_active"] = MapStateActive(map),
-            ["residents"] = faction == null ? 0 : map.mapPawns.SpawnedPawnsInFaction(faction).Count(p => p.RaceProps.Humanlike),
+            ["residents"] = residents.Count,
+            ["weapons"] = weapons.GroupBy(d => d.defName).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count()),
+            ["max_weapon_tech"] = weapons.Count == 0 ? null : weapons.Max(d => d.techLevel).ToString(),
             ["buildings"] = faction == null ? 0 : map.listerThings.AllThings.Count(t => t is Building && t.Faction == faction),
             ["hilliness"] = Find.WorldGrid[map.Tile].hilliness.ToString(),
         });
