@@ -189,6 +189,11 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
             if (!validate.TryGetValue(fact, out var value) || value != "True")
                 throw new CaseFailure($"Map {map}: FINAL_VALIDATE has {fact}={value ?? "nothing"}");
         result["final_validate"] = new JsonObject(validate.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value)));
+        // Vanilla's rock chunk step leaves rubble under chunks on every map, which a load removes; anything else the
+        // first load would remove, the mod placed where vanilla does not keep it.
+        var wiped = result["wiped_on_load"]!.AsObject().Where(p => !p.Key.StartsWith("Filth_", StringComparison.Ordinal)).ToList();
+        if (wiped.Count > 0)
+            throw new CaseFailure($"Map {map}: the first load would remove " + string.Join(", ", wiped.Select(p => $"{p.Value} {p.Key}")));
         var held = HeldInArchives();
         var taken = result["resident_ids"]!.AsArray().Select(n => (int)n!).Where(held.ContainsKey).ToList();
         if (taken.Count > 0)
