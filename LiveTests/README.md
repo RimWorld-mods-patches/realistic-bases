@@ -23,9 +23,8 @@ log, such as a rejected plan or a failed spawn, fails the run.
 Every generation also fails if the first load would remove something the mod placed (anything but vanilla's rubble under
 rock chunks), or if a new settlement takes a resident another settlement's archive still holds.
 
-The harness pin is the pushed `rimw-63-save-load` branch (RIMW-63: `save load`, case-pack state groups and
-`TestMod/TestMod.props`) until it merges. `TestMod/TestMod.props` references the mod's assembly, so build the mod
-before the runner.
+The harness is pinned to a commit on its `main`, which has `save load`, case-pack state groups and
+`TestMod/TestMod.props`. `TestMod/TestMod.props` references the mod's assembly, so build the mod before the runner.
 
 ## Building and running
 
