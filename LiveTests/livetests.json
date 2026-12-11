@@ -1,0 +1,7 @@
+{
+  "name": "Realistic Bases",
+  "issues": "RimWorld-mods-patches/realistic-bases",
+  "mods": [
+    { "packageId": "romangr.realisticbases", "name": "Realistic Bases", "source": "self" }
+  ]
+}

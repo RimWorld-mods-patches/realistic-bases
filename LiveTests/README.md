@@ -1,0 +1,53 @@
+# Realistic Bases live tests
+
+Realistic Bases' suites for the [RimWorld live-test harness](https://github.com/RimWorld-mods-patches/rimworld-livetests).
+The runner starts a muted RimWorld 1.7 game with a throwaway profile, drives it through RIMAPI and the test mod's
+actions, and writes a report. A case passes only on what the game reports and on fresh log lines; any ERROR line in the
+log, such as a rejected plan or a failed spawn, fails the run.
+
+| Path | What it is |
+|---|---|
+| `Runner/` | The suites, registered in `RealisticBasesSuites.cs` |
+| `TestMod/` | Realistic Bases' test mod actions; they reach the mod by reflection, since the test mod is built without a reference to it |
+| `livetests.proj` | The harness pin (repository, version, commit) and this repo's settings |
+| `livetests-wrapper.targets` | The harness's wrapper, copied unchanged |
+| `livetests.json` | The dependency manifest: Realistic Bases is this repo's own mod |
+
+## Suites
+
+| Suite | Games | Cases |
+|---|---|---|
+| `generation` | one | `RBG01` a flat settlement generates with our generator, residents and buildings |
+
+## Building and running
+
+Build the mod and package it as the release does (`About`, `Assemblies`, `Defs`, `LICENSE`), then build the runner.
+Without a local `dotnet`, run both builds in the .NET SDK container:
+
+```sh
+docker run --rm -v "$PWD":/mod -v rimworld-nuget:/root/.nuget/packages -w /mod/Source/RealisticBases \
+  mcr.microsoft.com/dotnet/sdk:10.0 dotnet build -c Release
+mkdir -p artifacts/mod/RealisticBases && cp -R About Assemblies Defs LICENSE artifacts/mod/RealisticBases/
+docker run --rm -e GH_TOKEN -v "$PWD":/mod -v rimworld-nuget:/root/.nuget/packages \
+  -v rimworld-livetests-cache:/root/.cache/rimworld-livetests -w /mod mcr.microsoft.com/dotnet/sdk:10.0 \
+  dotnet msbuild LiveTests/livetests.proj -t:Bundle -p:LiveTestsMods=/mod/artifacts/mod/RealisticBases \
+  -p:LiveTestsStamp=local -p:LiveTestsOutput=/mod/artifacts/livetests-downloads
+```
+
+`Bundle` writes a self-contained runner for Windows and for both kinds of Mac (a zip only to keep the executable bit).
+Unzip the one for this machine and run it; its bundle already holds Realistic Bases:
+
+```sh
+./realistic-bases-livetests --suite generation
+./realistic-bases-livetests --help
+```
+
+With a local `dotnet`, `dotnet msbuild LiveTests/livetests.proj -t:Build` builds a framework-dependent runner instead:
+
+```sh
+dotnet artifacts/livetests/runner/realistic-bases-livetests.dll --suite generation --mod "$PWD" \
+  --test-mod artifacts/livetests/testmod
+```
+
+The first build fetches the pinned harness commit into a per-user cache, which needs `git`. To change the harness and
+these suites together, set `LiveTestsHarnessSource` to a harness checkout.

@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Realistic Bases' live tests: the harness version they build on, like gradle-wrapper.properties, and what this repo
+    puts into it. Build a runner for your own build of the mod with
+
+      dotnet msbuild LiveTests/livetests.proj -t:Build
+
+    and the downloads testers run with -t:Bundle (see README.md). To update the harness, change the commit (and version)
+    below, and copy livetests-wrapper.targets from the harness's wrapper/ folder if it changed.
+  -->
+  <PropertyGroup>
+    <LiveTestsHarnessRepository>https://github.com/RimWorld-mods-patches/rimworld-livetests.git</LiveTestsHarnessRepository>
+    <LiveTestsHarnessVersion>0.1.0</LiveTestsHarnessVersion>
+    <LiveTestsHarnessCommit>11d81968e1eaa88de38cc6404c482258c00ba8f3</LiveTestsHarnessCommit>
+
+    <LiveTestsModules></LiveTestsModules>
+    <LiveTestsExecutable>realistic-bases-livetests</LiveTestsExecutable>
+    <LiveTestsDownloadName>Realistic-Bases-livetests</LiveTestsDownloadName>
+    <LiveTestsArtifacts>$(MSBuildThisFileDirectory)../artifacts/livetests</LiveTestsArtifacts>
+  </PropertyGroup>
+  <Import Project="livetests-wrapper.targets" />
+</Project>
