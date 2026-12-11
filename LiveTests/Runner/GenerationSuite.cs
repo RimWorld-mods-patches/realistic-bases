@@ -94,15 +94,21 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     }
 
     /// <summary>
-    /// Residents the mod holds in a settlement's archive, by thing ID, with the settlement: archived when the game removed
-    /// its map, and not restored since.
+    /// Residents a settlement's archive holds, by thing ID, with the settlement: archived when the game removed its map,
+    /// and neither restored nor moved to another settlement since. The mod holds them for 15 days (P5ResidentHold); a
+    /// suite's run spans far less game time, so every one of them is still held.
     /// </summary>
     private Dictionary<int, string> HeldInArchives()
     {
         var held = new Dictionary<int, string>();
-        foreach (var (name, facts) in LogEvents("P5_RESIDENT_ARCHIVE", "P5_RESIDENT_RESTORE"))
+        foreach (var (name, facts) in LogEvents("P5_RESIDENT_ARCHIVE", "P5_RESIDENT_RESTORE", "P5_RESIDENT_MOVED"))
         {
             var settlement = facts.GetValueOrDefault("settlement") ?? "?";
+            if (name == "P5_RESIDENT_MOVED")
+            {
+                held.Remove(int.Parse(facts["pawn"]));
+                continue;
+            }
             foreach (var id in held.Where(p => p.Value == settlement).Select(p => p.Key).ToList())
                 held.Remove(id);
             if (name == "P5_RESIDENT_ARCHIVE")
@@ -186,8 +192,8 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         var held = HeldInArchives();
         var taken = result["resident_ids"]!.AsArray().Select(n => (int)n!).Where(held.ContainsKey).ToList();
         if (taken.Count > 0)
-            throw new CaseFailure($"Settlement {result["settlement"]} of {result["faction"]} took residents archived for other "
-                + "settlements, which would be missing when those are reopened: "
+            throw new CaseFailure($"Settlement {result["settlement"]} of {result["faction"]} took residents other settlements "
+                + "still hold in their archives, which would be missing when those are reopened: "
                 + string.Join(", ", taken.Select(id => $"{id} (settlement {held[id]})")));
         var plan = LogEvent("PROCEDURAL_PLAN", map);
         if (plan.GetValueOrDefault("success") != "True")
