@@ -26,6 +26,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     [
         new("RBG01", "A flat settlement generates with our generator, residents and buildings"),
         .. Stages.Select(s => new CaseResult(s.Id, $"A {s.Stage} settlement plans at its stage, with no weapon above {s.MaxWeaponTech}")),
+        new("RBG06", "A visited settlement keeps its residents and things across a save and load, and its garrison reloads"),
     ];
 
     /// <summary>
@@ -48,6 +49,27 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         await Step("RBG01", async () => (await Generate("flat", "Flat")).Result);
         foreach (var (id, stage, maxWeaponTech) in Stages)
             await Step(id, () => GenerateAtStage(stage, maxWeaponTech));
+        await Step("RBG06", SaveLoad);
+    }
+
+    /// <summary>
+    /// A save and load of the game with a settlement a colonist visits, so its map stays: the maps of the earlier cases
+    /// have no colonist on them, and the game removes them a tick after they are generated. Paused first, so the
+    /// visitor and the garrison do not fight before the save.
+    /// </summary>
+    private async Task<JsonNode> SaveLoad()
+    {
+        await game.InvokeAsync("pause", ct);
+        var (generated, _) = await Generate("flat", "Flat", visit: true);
+        var visited = ((int?)generated["map"])!.Value.ToString();
+        var loaded = await SaveLoadAsync(game, new JsonObject { ["rb_settlements"] = true });
+        var maps = loaded["before"]!["rb_settlements"]!.AsObject().Select(p => p.Key).ToList();
+        if (!maps.Contains(visited))
+            throw new CaseFailure($"The visited settlement's map {visited} was gone before the save; maps: {string.Join(", ", maps)}");
+        // The garrison logs it while the save loads.
+        foreach (var map in maps)
+            LogEvent("CONTROLLER_RELOADED", int.Parse(map));
+        return new JsonObject { ["maps"] = new JsonArray(maps.Select(m => (JsonNode)m).ToArray()) };
     }
 
     private async Task<JsonNode> GenerateAtStage(string stage, string maxWeaponTech)
@@ -67,9 +89,9 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     }
 
     private async Task<(JsonObject Result, Dictionary<string, string> Plan)> Generate(string terrain, string hilliness,
-        string? stage = null)
+        string? stage = null, bool visit = false)
     {
-        var request = new JsonObject { ["terrain"] = terrain };
+        var request = new JsonObject { ["terrain"] = terrain, ["visit"] = visit };
         if (stage != null) request["stage"] = stage;
         var result = await game.RequestAsync("rb generate", "rb_generated", request, ct, GenerationSeconds);
         var map = (int?)result["map"];
@@ -99,14 +121,17 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
     /// The key=value facts of the mod's last log event of that name for the map, written as
     /// "[RealisticBases:Pn] event=NAME tick=T map=M key=value ...".
     /// </summary>
-    private Dictionary<string, string> LogEvent(string name, int? map)
+    private Dictionary<string, string> LogEvent(string name, int? map) =>
+        FindLogEvent(name, map) ?? throw new CaseFailure($"No {name} event for map {map} in the log");
+
+    private Dictionary<string, string>? FindLogEvent(string name, int? map)
     {
         var pattern = new Regex($@"\[RealisticBases:P\d\] event={name} tick=\d+ map={map} (.*)$");
         // Shared read: the log is still open for writing.
         using var stream = new FileStream(game.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var line = new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
-            .LastOrDefault(m => m.Success)
-            ?? throw new CaseFailure($"No {name} event for map {map} in the log");
+            .LastOrDefault(m => m.Success);
+        if (line == null) return null;
         // A value with spaces in it, such as a rejection summary, splits into words; the first value of a key wins.
         var facts = new Dictionary<string, string>();
         foreach (var pair in line.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)))

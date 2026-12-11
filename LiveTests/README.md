@@ -17,7 +17,10 @@ log, such as a rejected plan or a failed spawn, fails the run.
 
 | Suite | Games | Cases |
 |---|---|---|
-| `generation` | one | `RBG01` a flat settlement generates with our generator, residents and buildings |
+| `generation` | one | `RBG01` a flat settlement generates with our generator, residents and buildings; `RBG02`-`RBG05` settlements planned at the Neolithic, Medieval, IndustrialLate and Spacer stages carry no weapon above their stage; `RBG06` a visited settlement keeps its residents and things across a save and load (the `rb_settlements` state group), and its garrison reloads |
+
+The harness pin is the pushed `rimw-63-save-load` branch (RIMW-63: `save load` and case-pack state groups) until it
+merges.
 
 ## Building and running
 

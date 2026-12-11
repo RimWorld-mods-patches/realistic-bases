@@ -23,7 +23,9 @@ public static partial class Actions
     /// Generates a hostile settlement of the first hostile humanlike faction on a new temperate forest tile, through the
     /// same path as the mod's "Generate isolated ... settlement" debug actions, and reports it. Request: "terrain", one
     /// of flat, foothill or mountainous (default flat); "stage", a SettlementTechStageLevel name, to plan this settlement
-    /// at that tech stage instead of its faction's. Emits rb_generated with the map, the settlement, the generator,
+    /// at that tech stage instead of its faction's; "visit", true to move the first colonist of the player's home to the
+    /// settlement's edge, as a caravan arrives, which keeps the map: without a colonist on it the game removes the map and
+    /// the mod archives the settlement a tick later. Emits rb_generated with the map, the settlement, the generator,
     /// whether the mod's map state is active, counts of the faction's residents and buildings, and the residents'
     /// weapons with the highest tech level among them.
     /// </summary>
@@ -51,7 +53,7 @@ public static partial class Actions
         var before = Find.Maps.Select(m => m.uniqueID).ToHashSet();
         generate.Invoke(null, new object[]
         {
-            false, terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
+            Flag(request, "visit"), terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
         });
         var map = Find.Maps.FirstOrDefault(m => !before.Contains(m.uniqueID));
         Require(map != null, "No new map after generation; see the log for the reason");
@@ -75,7 +77,25 @@ public static partial class Actions
             ["max_weapon_tech"] = weapons.Count == 0 ? null : weapons.Max(d => d.techLevel).ToString(),
             ["buildings"] = faction == null ? 0 : map.listerThings.AllThings.Count(t => t is Building && t.Faction == faction),
             ["hilliness"] = Find.WorldGrid[map.Tile].hilliness.ToString(),
+            ["wiped_on_load"] = WipedOnLoad(map),
         });
+    }
+
+    /// <summary>
+    /// Things that share a cell with a thing vanilla removes them for when it spawns that thing there, by def and the
+    /// def that removes them: a load spawns every thing again, so these can be gone after the first save and load, such
+    /// as filth under a wall or a stone chunk.
+    /// </summary>
+    internal static Dictionary<string, int> WipedOnLoad(Map map)
+    {
+        var wiped = new Dictionary<Thing, ThingDef>();
+        foreach (var thing in map.listerThings.AllThings)
+            foreach (var cell in thing.OccupiedRect())
+                foreach (var other in cell.GetThingList(map))
+                    if (other != thing && !wiped.ContainsKey(other) && GenSpawn.SpawningWipes(thing.def, other.def))
+                        wiped[other] = thing.def;
+        return wiped.GroupBy(p => $"{p.Key.def.defName} under {p.Value.defName}").OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count());
     }
 
     private static Type ModType(string name)
