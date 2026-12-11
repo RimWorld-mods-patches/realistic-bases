@@ -11,10 +11,10 @@
   <PropertyGroup>
     <LiveTestsHarnessRepository>https://github.com/RimWorld-mods-patches/rimworld-livetests.git</LiveTestsHarnessRepository>
     <LiveTestsHarnessVersion>0.1.0</LiveTestsHarnessVersion>
-    <!-- rimw-63-save-load (RIMW-63: save load, case-pack state groups, TestMod.props); move to main once it merges -->
-    <LiveTestsHarnessCommit>44ebaf077dc6a452988f0fed8c36cd8a8444604e</LiveTestsHarnessCommit>
+    <!-- rimw-63-save-load (RIMW-63: save load, case-pack state groups, TestMod.props, module off without Multiplayer); move to main once it merges -->
+    <LiveTestsHarnessCommit>652fa1a0d450e49faceaa88ad98d6eb14ea05a64</LiveTestsHarnessCommit>
 
-    <LiveTestsModules></LiveTestsModules>
+    <LiveTestsModules>multiplayer</LiveTestsModules>
     <LiveTestsExecutable>realistic-bases-livetests</LiveTestsExecutable>
     <LiveTestsDownloadName>Realistic-Bases-livetests</LiveTestsDownloadName>
     <LiveTestsArtifacts>$(MSBuildThisFileDirectory)../artifacts/livetests</LiveTestsArtifacts>

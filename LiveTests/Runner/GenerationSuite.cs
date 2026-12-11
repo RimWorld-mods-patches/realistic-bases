@@ -248,14 +248,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         return held;
     }
 
-    /// <summary>The mod's log events of the given names, in order, with their key=value facts.</summary>
-    private List<(string Name, Dictionary<string, string> Facts)> LogEvents(params string[] names)
-    {
-        var pattern = new Regex($@"\[RealisticBases:P\d\] event=({string.Join("|", names)}) tick=\d+ (.*)$");
-        using var stream = new FileStream(game.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
-            .Where(m => m.Success).Select(m => (m.Groups[1].Value, Facts(m.Groups[2].Value))).ToList();
-    }
+    private List<(string Name, Dictionary<string, string> Facts)> LogEvents(params string[] names) => RbLog.Events(game, names);
 
     private static HashSet<int> Ids(string list) =>
         list.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
@@ -341,30 +334,7 @@ internal sealed class GenerationSuite(Peer game, CancellationToken token) : Suit
         return (result, plan);
     }
 
-    /// <summary>
-    /// The key=value facts of the mod's last log event of that name for the map, written as
-    /// "[RealisticBases:Pn] event=NAME tick=T map=M key=value ...".
-    /// </summary>
-    private Dictionary<string, string> LogEvent(string name, int? map) =>
-        FindLogEvent(name, map) ?? throw new CaseFailure($"No {name} event for map {map} in the log");
+    private Dictionary<string, string> LogEvent(string name, int? map) => RbLog.Event(game, name, map);
 
-    private Dictionary<string, string>? FindLogEvent(string name, int? map)
-    {
-        var pattern = new Regex($@"\[RealisticBases:P\d\] event={name} tick=\d+ map={map} (.*)$");
-        // Shared read: the log is still open for writing.
-        using var stream = new FileStream(game.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var line = new StreamReader(stream).ReadToEnd().Split('\n').Select(l => pattern.Match(l.TrimEnd('\r')))
-            .LastOrDefault(m => m.Success);
-        if (line == null) return null;
-        return Facts(line.Groups[1].Value);
-    }
-
-    // A value with spaces in it, such as a rejection summary, splits into words; the first value of a key wins.
-    private static Dictionary<string, string> Facts(string text)
-    {
-        var facts = new Dictionary<string, string>();
-        foreach (var pair in text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)))
-            facts.TryAdd(pair[0], pair.Length > 1 ? pair[1] : "");
-        return facts;
-    }
+    private Dictionary<string, string>? FindLogEvent(string name, int? map) => RbLog.Find(game, name, map);
 }

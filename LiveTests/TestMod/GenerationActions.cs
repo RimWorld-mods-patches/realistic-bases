@@ -36,7 +36,17 @@ public static partial class Actions
     public static void RbGenerate()
     {
         var request = Request();
-        var terrain = Str(request, "terrain") ?? "flat";
+        GenerateSettlement(Str(request, "terrain") ?? "flat", Str(request, "stage") ?? "", Flag(request, "visit"),
+            Flag(request, "keep"), Flag(request, "providers") ? Math.Max(0, Int(request, "residents", 0)) : -1);
+    }
+
+    /// <summary>
+    /// The generation rb generate asks for, with its request's values: "stage" empty for the faction's, "providers" -1
+    /// for none armed and 0 for armed without a resident count. In a Multiplayer game it runs as a synchronized command
+    /// (<see cref="RegisterSyncedActions"/>), so both peers generate, and each emits rb_generated.
+    /// </summary>
+    public static void GenerateSettlement(string terrain, string stage, bool visit, bool keep, int providers)
+    {
         Require(terrain is "flat" or "foothill" or "mountainous", $"Unknown terrain {terrain}; use flat, foothill or mountainous");
 
         // The overload with the terrain flags; the parameterless one is the debug action itself.
@@ -44,7 +54,7 @@ public static partial class Actions
             .FirstOrDefault(m => m.Name == "GenerateIsolatedHostileSettlement" && m.GetParameters().Length == 6);
         Require(generate != null, $"No {DebugActionsType}.GenerateIsolatedHostileSettlement; was it renamed?");
 
-        if (Str(request, "stage") is { } stage)
+        if (stage.Length > 0)
         {
             var stageType = ModType(StageType);
             Require(Enum.GetNames(stageType).Contains(stage), $"Unknown stage {stage}; use one of {string.Join(", ", Enum.GetNames(stageType))}");
@@ -53,23 +63,23 @@ public static partial class Actions
             next.SetValue(null, Enum.Parse(stageType, stage));
         }
 
-        var providers = Flag(request, "providers");
-        if (providers) ArmProviders(Int(request, "residents", 0) is > 0 and var asked ? asked : null);
+        var armed = providers >= 0;
+        if (armed) ArmProviders(providers > 0 ? providers : null);
         var before = Find.Maps.Select(m => m.uniqueID).ToHashSet();
         try
         {
             generate.Invoke(null, new object[]
             {
-                Flag(request, "visit"), terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
+                visit, terrain == "mountainous", terrain == "foothill", terrain == "flat", null, 0,
             });
         }
         finally
         {
-            if (providers) DisarmProviders();
+            if (armed) DisarmProviders();
         }
         var map = Find.Maps.FirstOrDefault(m => !before.Contains(m.uniqueID));
         Require(map != null, "No new map after generation; see the log for the reason");
-        if (Flag(request, "keep")) KeptMaps.Add(map.uniqueID);
+        if (keep) KeptMaps.Add(map.uniqueID);
 
         var settlement = map.Parent as Settlement;
         var faction = settlement?.Faction;
@@ -93,7 +103,7 @@ public static partial class Actions
             ["hilliness"] = Find.WorldGrid[map.Tile].hilliness.ToString(),
             ["wiped_on_load"] = WipedOnLoad(map),
             ["size"] = map.Size.x,
-            ["post_spawn_hook"] = providers ? HookSaw : null,
+            ["post_spawn_hook"] = armed ? HookSaw : null,
         });
     }
 

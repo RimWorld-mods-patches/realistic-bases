@@ -21,7 +21,12 @@ public static partial class Actions
     public static void RbRaid()
     {
         var request = Request();
-        var mapId = Int(request, "map", -1);
+        RaidSettlement(Int(request, "map", -1), Int(request, "points", 300));
+    }
+
+    /// <summary>The raid rb raid asks for; a synchronized command in a Multiplayer game, so both peers spawn it.</summary>
+    public static void RaidSettlement(int mapId, int points)
+    {
         var map = Find.Maps.FirstOrDefault(m => m.uniqueID == mapId);
         Require(map?.Parent is Settlement, $"No settlement map {mapId}");
         var owner = map.Parent.Faction;
@@ -42,7 +47,7 @@ public static partial class Actions
         var pawns = PawnGroupMakerUtility.GeneratePawns(new PawnGroupMakerParms
         {
             groupKind = PawnGroupKindDefOf.Combat, tile = map.Tile, faction = raiders,
-            points = Int(request, "points", 300),
+            points = points,
         }).ToList();
         Require(pawns.Count > 0, $"{raiders.Name} made no raiders");
         foreach (var pawn in pawns)

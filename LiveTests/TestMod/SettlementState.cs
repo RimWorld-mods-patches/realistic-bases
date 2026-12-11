@@ -16,6 +16,15 @@ public static partial class Actions
     /// </summary>
     internal static readonly HashSet<int> KeptMaps = new();
 
+    // Multiplayer's API is referenced from this method alone, which runs only when Multiplayer is loaded: the one-game
+    // suite's games do not load it.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void RegisterSyncedActions()
+    {
+        Multiplayer.API.MP.RegisterSyncMethod(typeof(Actions), nameof(GenerateSettlement));
+        Multiplayer.API.MP.RegisterSyncMethod(typeof(Actions), nameof(RaidSettlement));
+    }
+
     private static void KeepMap(MapParent __instance, ref bool __result)
     {
         if (__result && __instance.HasMap && KeptMaps.Contains(__instance.Map.uniqueID)) __result = false;
@@ -24,6 +33,7 @@ public static partial class Actions
     static partial void RegisterCasePack()
     {
         RegisterProviders();
+        if (ModsConfig.IsActive("rwmt.multiplayer")) RegisterSyncedActions();
         new Harmony("livetests.realisticbases").Patch(AccessTools.Method(typeof(Settlement), nameof(Settlement.ShouldRemoveMapNow)),
             postfix: new HarmonyMethod(typeof(Actions), nameof(KeepMap)));
         StateGroups["rb_settlements"] = _ => Find.Maps
