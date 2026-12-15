@@ -125,6 +125,6 @@ change bumps the minor version below 1.0 and the major version from 1.0 on.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Alexey Nikitin and Roman Golovin; portions
+Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Aleksei Nikitin and Roman Golovin; portions
 copyright 2026 Sergii Taraban (see [NOTICE](NOTICE)). Forks, addons that depend on the mod and
 redistribution in modpacks are allowed under its terms; redistributions keep the NOTICE.
