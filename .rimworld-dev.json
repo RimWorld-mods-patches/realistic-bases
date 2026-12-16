@@ -17,7 +17,6 @@
     "brrainz.harmony",
     "ludeon.rimworld",
     "RedEyeDev.RIMAPI",
-    "romangr.rimapi.debugactions",
     "romangr.realisticbases"
   ],
   "mod_sources": {
@@ -25,10 +24,8 @@
       "workshop": "2009463077"
     },
     "RedEyeDev.RIMAPI": {
-      "workshop": "3593423732"
-    },
-    "romangr.rimapi.debugactions": {
-      "github_release": "RimWorld-mods-patches/rimapi-debug-actions"
+      "github_release": "IlyaChichkov/RIMAPI",
+      "tag": "v2.0.0"
     }
   }
 }
