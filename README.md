@@ -76,7 +76,7 @@ cp "$RW_BASELINE_SAVE" "$RW_PROFILE_DIR/Saves/autostart.rws"
 "$RW_RIMWORLD_APP/Contents/MacOS/RimWorld by Ludeon Studios" \
   -savedatafolder="$RW_PROFILE_DIR" -logFile "$RW_LOG_FILE" &
 # Wait until the colony has loaded (the log shows event=GAME_LOADED), then:
-python3 "$RW_SHARED_ROOT/skills/use-rimapi-debug-actions/scripts/run_debug_action.py" \
+python3 "$RW_SHARED_ROOT/skills/use-rimapi/scripts/run_debug_action.py" \
   "Generate playable flat P4 settlement" --base-url "$RW_RIMAPI_BASE" --log-file "$RW_LOG_FILE" \
   --wait-event 'event=PROCEDURAL_SPAWN_COMPLETE\b' --fail-event 'event=PROCEDURAL_(PLAN|SPAWN)_REJECT\b' \
   --request-timeout 120 --wait-timeout 300
@@ -89,7 +89,7 @@ check, its debug action and its acceptance evidence are in [.rimworld-dev.md](.r
 
 `.claude/skills` and `.agents/skills` link the shared workflows vendored at
 `.shared/rimworld-dev-skills` ([source](https://github.com/RimWorld-mods-patches/rimworld-dev-skills)):
-`build-mod`, `run-rimworld-dev`, `use-rimapi-debug-actions` and `version-bump`. Shipped changes on `main`
+`build-mod`, `run-rimworld-dev`, `use-rimapi` and `version-bump`. Shipped changes on `main`
 need a version bump in `About/About.xml` and the project together; the version guard hook in
 `.claude/settings.json` enforces it for Claude Code.
 
