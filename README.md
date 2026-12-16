@@ -26,11 +26,10 @@ loaded before Realistic Bases.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/): builds and tests run in
   `mcr.microsoft.com/dotnet/sdk:10.0`; no local .NET SDK is required.
 - Python 3.9+ and `git`.
-- Steam Workshop subscriptions to the test mods
-  [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077) and
-  [RIMAPI](https://steamcommunity.com/sharedfiles/filedetails/?id=3593423732). The third test mod,
-  [RIMAPI Debug Actions](https://github.com/RimWorld-mods-patches/rimapi-debug-actions), is downloaded by
-  the setup script.
+- A Steam Workshop subscription to the test mod
+  [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077). The other test mod,
+  [RIMAPI](https://github.com/IlyaChichkov/RIMAPI) 2.0.0, is downloaded by the setup script from its GitHub
+  release.
 
 The commands below use bash or zsh syntax.
 
@@ -58,7 +57,7 @@ python3 .shared/rimworld-dev-skills/scripts/setup-dev.py --apply  # fix it
 
 `--apply` creates an isolated game profile under `.runtime/` (never your normal profile), enables exactly
 the baseline mods from `.rimworld-dev.json` there, links this checkout and the test mods into the game's
-`Mods` folder as `dev-<packageId>`, and downloads RIMAPI Debug Actions. Finally it creates the baseline
+`Mods` folder as `dev-<packageId>`, and downloads RIMAPI 2.0.0. Finally it creates the baseline
 save, the untouched quick-test colony every live test starts from: it launches the disposable profile with
 `-quicktest`, saves the new colony as `RealisticBases-P0-Disposable` and closes the game again (about a
 minute). Close any other RimWorld first; it refuses to run while another game answers on the RIMAPI port.
@@ -76,7 +75,7 @@ cp "$RW_BASELINE_SAVE" "$RW_PROFILE_DIR/Saves/autostart.rws"
 "$RW_RIMWORLD_APP/Contents/MacOS/RimWorld by Ludeon Studios" \
   -savedatafolder="$RW_PROFILE_DIR" -logFile "$RW_LOG_FILE" &
 # Wait until the colony has loaded (the log shows event=GAME_LOADED), then:
-python3 "$RW_SHARED_ROOT/skills/use-rimapi-debug-actions/scripts/run_debug_action.py" \
+python3 "$RW_SHARED_ROOT/skills/use-rimapi/scripts/run_debug_action.py" \
   "Generate playable flat P4 settlement" --base-url "$RW_RIMAPI_BASE" --log-file "$RW_LOG_FILE" \
   --wait-event 'event=PROCEDURAL_SPAWN_COMPLETE\b' --fail-event 'event=PROCEDURAL_(PLAN|SPAWN)_REJECT\b' \
   --request-timeout 120 --wait-timeout 300
@@ -89,7 +88,7 @@ check, its debug action and its acceptance evidence are in [.rimworld-dev.md](.r
 
 `.claude/skills` and `.agents/skills` link the shared workflows vendored at
 `.shared/rimworld-dev-skills` ([source](https://github.com/RimWorld-mods-patches/rimworld-dev-skills)):
-`build-mod`, `run-rimworld-dev`, `use-rimapi-debug-actions` and `version-bump`. Shipped changes on `main`
+`build-mod`, `run-rimworld-dev`, `use-rimapi` and `version-bump`. Shipped changes on `main`
 need a version bump in `About/About.xml` and the project together; the version guard hook in
 `.claude/settings.json` enforces it for Claude Code.
 
