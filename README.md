@@ -88,7 +88,7 @@ check, its debug action and its acceptance evidence are in [.rimworld-dev.md](.r
 
 `.claude/skills` and `.agents/skills` link the shared workflows vendored at
 `.shared/rimworld-dev-skills` ([source](https://github.com/RimWorld-mods-patches/rimworld-dev-skills)):
-`build-mod`, `run-rimworld-dev`, `use-rimapi` and `version-bump`. Shipped changes on `main`
+`build-mod`, `report-mod-issue`, `run-rimworld-dev`, `use-rimapi` and `version-bump`. Shipped changes on `main`
 need a version bump in `About/About.xml` and the project together; the version guard hook in
 `.claude/settings.json` enforces it for Claude Code.
 
