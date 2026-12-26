@@ -8,8 +8,8 @@
    your RimWorld `Mods` folder:
    * **Steam**: right-click RimWorld → `Manage` → `Browse local files` → `Mods`.
    * Windows: `C:\Program Files (x86)\Steam\steamapps\common\RimWorld\Mods`
-   * Mac: `~/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorldMac.app/Mods`
-     (right-click `RimWorldMac.app` → `Show Package Contents`)
+   * Mac: `~/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Mods`
+     (right-click `RimWorld.app` → `Show Package Contents`; before RimWorld 1.7.5041 the app is `RimWorldMac.app`)
    * Linux: `~/.steam/steam/steamapps/common/RimWorld/Mods`
 3. The path must be `Mods/RealisticBases/About/About.xml`, not `Mods/RealisticBases-<version>/RealisticBases/...`.
    If `Mods/RealisticBases` already exists, delete it first.
