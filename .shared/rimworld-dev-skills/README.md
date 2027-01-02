@@ -71,7 +71,7 @@ sh .shared/rimworld-dev-skills/scripts/update-subtree.sh
 ```
 
 The default source is
-`https://github.com/RimWorld-mods-patches/rimworld-dev-skills.git`, branch `main`.
+`https://github.com/RimOPS/rimworld-dev-skills.git`, branch `main`.
 No sibling checkout or global skill installation is required. For an unpublished
 local change or another source/ref, pass overrides explicitly:
 
@@ -112,7 +112,7 @@ pinned shared commit.
 | Fresh-clone and helper verification | In scope |
 | Normal game profiles, saves, installed mods, or game launches | Declined: not needed for distribution |
 | Unrelated skill replacement or feature-branch merging | Declined: outside this migration |
-| Publishing shared skills | Published to RimWorld-mods-patches/rimworld-dev-skills |
+| Publishing shared skills | Published to RimOPS/rimworld-dev-skills |
 | Pushing consumer mod repositories | Deferred until explicitly requested |
 
 ## License

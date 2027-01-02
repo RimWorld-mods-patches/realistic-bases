@@ -1,6 +1,6 @@
 # Realistic Bases live tests
 
-Realistic Bases' suites for the [RimWorld live-test harness](https://github.com/RimWorld-mods-patches/rimworld-livetests).
+Realistic Bases' suites for the [RimWorld live-test harness](https://github.com/RimOPS/rimworld-livetests).
 The runner starts a muted RimWorld 1.7 game with a throwaway profile, drives it through RIMAPI and the test mod's
 actions, and writes a report. A case passes only on what the game reports and on fresh log lines; any ERROR line in the
 log, such as a rejected plan or a failed spawn, fails the run.

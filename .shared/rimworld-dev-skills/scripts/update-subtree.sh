@@ -4,7 +4,7 @@ if [ "$#" -gt 2 ]; then
     echo 'Usage: update-subtree.sh [SHARED_REPOSITORY_PATH_OR_URL [REF]]' >&2
     exit 2
 fi
-RW_UPDATE_SOURCE=${1:-https://github.com/RimWorld-mods-patches/rimworld-dev-skills.git}
+RW_UPDATE_SOURCE=${1:-https://github.com/RimOPS/rimworld-dev-skills.git}
 RW_UPDATE_REF=${2:-main}
 RW_UPDATE_ROOT=$(git rev-parse --show-toplevel)
 cd "$RW_UPDATE_ROOT"

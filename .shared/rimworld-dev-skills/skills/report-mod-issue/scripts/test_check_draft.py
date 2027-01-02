@@ -122,11 +122,11 @@ class CheckDraftTests(unittest.TestCase):
             with self.subTest(package=package):
                 bare = GOOD + f"\n## Environment\n\n1. Multiplayer (`{package}`), build 20261206+457e0f2\n"
                 self.assertTrue(any(p.startswith(f"mods: for `{package}`") for p in problems(bare)))
-                release = ("[integration release](https://github.com/RimWorld-mods-patches/"
+                release = ("[integration release](https://github.com/RimOPS/"
                            "Multiplayer/releases/tag/integration-latest)")
                 no_file = bare.rstrip("\n") + f": from the {release}\n"
                 self.assertTrue(any(p.startswith(f"mods: for `{package}`") for p in problems(no_file)))
-                direct = bare.rstrip("\n") + (", [download](https://github.com/RimWorld-mods-patches/"
+                direct = bare.rstrip("\n") + (", [download](https://github.com/RimOPS/"
                                                "Multiplayer/releases/download/integration-latest/x.zip)\n")
                 self.assertTrue(any(p.startswith(f"mods: for `{package}`") for p in problems(direct)))
                 linked = no_file.rstrip("\n") + ", download `Multiplayer-mod-integration.20261206+457e0f2.zip`\n"
@@ -213,7 +213,7 @@ Savegame: the attached `replace-wood.zip` has one colonist and one wood wall.
 
     def test_mod_list_entry_may_continue_on_the_next_line(self):
         entry = GOOD + ("\n## Environment\n\n1. Multiplayer (`rwmt.Multiplayer`), build 20261206+457e0f2:\n"
-                        "   from the [integration release](https://github.com/RimWorld-mods-patches/"
+                        "   from the [integration release](https://github.com/RimOPS/"
                         "Multiplayer/releases/tag/integration-latest),\n"
                         "   download `Multiplayer-mod-integration.20261206+457e0f2.zip`\n")
         self.assertEqual([], problems(entry))

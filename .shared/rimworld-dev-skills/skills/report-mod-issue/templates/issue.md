@@ -25,10 +25,10 @@ desync (the two players' games stop matching), a wrong result or an error.>
      updated <YYYY-MM-DD>
   2. Core
   3. Multiplayer (`rwmt.Multiplayer`), build <date>+<commit>:
-     from the [integration release](https://github.com/RimWorld-mods-patches/Multiplayer/releases/tag/integration-latest),
+     from the [integration release](https://github.com/RimOPS/Multiplayer/releases/tag/integration-latest),
      download `Multiplayer-mod-integration.<date>+<commit>.zip`
   4. Multiplayer Compatibility (`rwmt.MultiplayerCompatibility`), build <date>+<commit>:
-     from the [integration release](https://github.com/RimWorld-mods-patches/Multiplayer-Compatibility/releases/tag/integration-latest),
+     from the [integration release](https://github.com/RimOPS/Multiplayer-Compatibility/releases/tag/integration-latest),
      download `Multiplayer-Compatibility-integration.<date>+<commit>.zip`
   5. <Mod name> (`<packageId>`), version <x.y.z, or "no version number">,
      Workshop [<id>](https://steamcommunity.com/sharedfiles/filedetails/?id=<id>),

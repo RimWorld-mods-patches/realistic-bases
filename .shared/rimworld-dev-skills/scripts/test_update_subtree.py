@@ -41,7 +41,7 @@ elif sys.argv[1:] == ["status", "--porcelain"]:
         result, calls = self.run_updater()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(["subtree", "pull", "--prefix=.shared/rimworld-dev-skills",
-                          "https://github.com/RimWorld-mods-patches/rimworld-dev-skills.git",
+                          "https://github.com/RimOPS/rimworld-dev-skills.git",
                           "main", "--squash"], calls[-1])
 
     def test_source_override_keeps_main(self):
