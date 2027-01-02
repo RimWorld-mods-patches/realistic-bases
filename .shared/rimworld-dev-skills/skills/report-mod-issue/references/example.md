@@ -48,7 +48,7 @@ The two players' games then stop matching, which MP calls a desync.
      updated 2026-12-12
   2. Core
   3. Multiplayer (`rwmt.Multiplayer`), build 20261206+457e0f2:
-     from the [integration release](https://github.com/RimWorld-mods-patches/Multiplayer/releases/tag/integration-latest),
+     from the [integration release](https://github.com/RimOPS/Multiplayer/releases/tag/integration-latest),
      download `Multiplayer-mod-integration.20261206+457e0f2.zip`
   4. Nice Health Tab (`Andromeda.NiceHealthTab`), no version number,
      Workshop [3328729902](https://steamcommunity.com/sharedfiles/filedetails/?id=3328729902),
@@ -115,5 +115,5 @@ We are glad to test a build, or to send the change if the source is public.
 
 ## Links
 
-- Our two-player test suite for this mod: https://github.com/RimWorld-mods-patches/Multiplayer-Compatibility/pull/11
+- Our two-player test suite for this mod: https://github.com/RimOPS/Multiplayer-Compatibility/pull/11
 ````

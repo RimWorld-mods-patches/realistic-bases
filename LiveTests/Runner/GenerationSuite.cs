@@ -11,7 +11,7 @@ namespace LiveTests.Runner;
 internal sealed class GenerationSuite(Peer game, CancellationToken token) : SuiteBase([game], token)
 {
     public static readonly ModRequirement RealisticBases = new("romangr.realisticbases", "Realistic Bases",
-        "https://github.com/RimWorld-mods-patches/realistic-bases");
+        "https://github.com/RimOPS/realistic-bases");
 
     public static readonly SuiteDefinition Definition = new("generation",
         "Generates hostile settlements in one game and checks the layout, residents and the mod's map state",

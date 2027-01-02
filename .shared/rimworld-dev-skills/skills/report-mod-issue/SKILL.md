@@ -77,13 +77,13 @@ such as their OS. A Workshop mod's update date is its `timeupdated` in
 - A Workshop mod:
   `Workshop [<id>](https://steamcommunity.com/sharedfiles/filedetails/?id=<id>)`.
 - Our Multiplayer fork (`rwmt.Multiplayer` built from
-  `RimWorld-mods-patches/Multiplayer`) and our Multiplayer Compatibility build
+  `RimOPS/Multiplayer`) and our Multiplayer Compatibility build
   (`rwmt.MultiplayerCompatibility` from
-  `RimWorld-mods-patches/Multiplayer-Compatibility`): link the GitHub release
+  `RimOPS/Multiplayer-Compatibility`): link the GitHub release
   page, not the file, and name the file to download in the text. For example:
-  ``from the [integration release](https://github.com/RimWorld-mods-patches/Multiplayer/releases/tag/integration-latest), download `Multiplayer-mod-integration.20261206+457e0f2.zip` ``.
+  ``from the [integration release](https://github.com/RimOPS/Multiplayer/releases/tag/integration-latest), download `Multiplayer-mod-integration.20261206+457e0f2.zip` ``.
 - Find the file name with
-  `gh release view integration-latest -R RimWorld-mods-patches/<repo> --json assets --jq '.assets[].name'`.
+  `gh release view integration-latest -R RimOPS/<repo> --json assets --jq '.assets[].name'`.
   Name the mod zip (`Multiplayer-mod-*.zip` or
   `Multiplayer-Compatibility-integration.*.zip`), not the `livetests` or
   `server` files, and check its build stamp (`<date>+<commit>`) matches the

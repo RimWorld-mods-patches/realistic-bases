@@ -12,7 +12,7 @@ Multiplayer is a requirement; see the [Multiplayer audit](docs/multiplayer-audit
 ## Install
 
 Download `RealisticBases-<version>.zip` from the
-[releases](https://github.com/RimWorld-mods-patches/realistic-bases/releases) (the rolling `main-latest`
+[releases](https://github.com/RimOPS/realistic-bases/releases) (the rolling `main-latest`
 pre-release follows `main`) and extract it into RimWorld's `Mods` folder, so that the path is
 `Mods/RealisticBases/About/About.xml`. Requires [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077),
 loaded before Realistic Bases.
@@ -87,7 +87,7 @@ check, its debug action and its acceptance evidence are in [.rimworld-dev.md](.r
 ### Agent skills
 
 `.claude/skills` and `.agents/skills` link the shared workflows vendored at
-`.shared/rimworld-dev-skills` ([source](https://github.com/RimWorld-mods-patches/rimworld-dev-skills)):
+`.shared/rimworld-dev-skills` ([source](https://github.com/RimOPS/rimworld-dev-skills)):
 `build-mod`, `report-mod-issue`, `run-rimworld-dev`, `use-rimapi` and `version-bump`. Shipped changes on `main`
 need a version bump in `About/About.xml` and the project together; the version guard hook in
 `.claude/settings.json` enforces it for Claude Code.
